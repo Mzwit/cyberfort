@@ -10,7 +10,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.intel import cpe, products, risk, versions
@@ -110,6 +110,9 @@ def _android_candidates(db: Session, device: Device) -> list[Candidate]:
     return list(out.values())
 
 
+_ARCH_ALIASES = {"x64": "x64", "amd64": "x64", "x86_64": "x64", "x86": "x86", "arm64": "arm64", "aarch64": "arm64"}
+
+
 def candidates_for(db: Session, device: Device) -> list[Candidate]:
     platform = device.platform.code if device.platform else "windows"
     if platform == "android":
@@ -127,8 +130,13 @@ def candidates_for(db: Session, device: Device) -> list[Candidate]:
         return []
     keys = {(i.vendor, i.product) for i, *_ in idents}
     rows_by_key: dict[tuple[str, str], list[CveAffectedProduct]] = defaultdict(list)
-    for r in db.scalars(select(CveAffectedProduct).where(CveAffectedProduct.ecosystem.is_(None),
-                                                         tuple_(CveAffectedProduct.vendor, CveAffectedProduct.product).in_(keys))):
+    arch = _ARCH_ALIASES.get((device.architecture or "").strip().lower())
+    for r in db.scalars(select(CveAffectedProduct).where(
+            or_(CveAffectedProduct.ecosystem.is_(None), CveAffectedProduct.ecosystem == "MSRC"),
+            tuple_(CveAffectedProduct.vendor, CveAffectedProduct.product).in_(keys))):
+        row_arch = (r.config_node or {}).get("arch") if r.ecosystem == "MSRC" else None
+        if row_arch and arch and row_arch != arch:
+            continue  # MSRC lists separate builds/KBs per architecture
         rows_by_key[(r.vendor, r.product)].append(r)
 
     found: dict[tuple[str, object], Candidate] = {}
@@ -138,8 +146,16 @@ def candidates_for(db: Session, device: Device) -> list[Candidate]:
             if res is None:
                 continue
             status, ev = res
+            if row.ecosystem == "MSRC":
+                cn = row.config_node or {}
+                ev = {**ev, "source": "MSRC", "fixed_build": row.version_end_excluding, "kb": cn.get("kb"),
+                      "kb_url": cn.get("url"), "msrc_product": cn.get("product_name"), "release": cn.get("release")}
             key = (row.cve_id, sw_id)
             prev = found.get(key)
+            if prev is not None and prev.status == status and ev.get("kb") and not prev.evidence.get("kb"):
+                prev.evidence = {**prev.evidence, "kb": ev["kb"], "kb_url": ev.get("kb_url"),
+                                 "fixed_build": ev.get("fixed_build"), "source": "NVD+MSRC"}
+                continue
             if prev is None or (prev.status == "needs_review" and status == "affected"):
                 patch_known = row.version_end_excluding is not None or row.version_end_including is not None
                 found[key] = Candidate(row.cve_id, sw_id, status, ev, patch_known)

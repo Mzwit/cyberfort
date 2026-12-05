@@ -114,3 +114,35 @@ def apply_android(db: Session, rows: list[AndroidRow], source_id: int | None) ->
 
 def cves_without_epss(db: Session, limit: int = 20000) -> list[str]:
     return list(db.scalars(select(CveRecord.cve_id).where(CveRecord.epss_score.is_(None)).limit(limit)))
+
+
+def apply_msrc(db: Session, rows: list, source_id: int | None) -> dict[str, int]:
+    """Stores MSRC fixed builds as Windows OS ranges (ecosystem 'MSRC'), replacing earlier MSRC rows
+    for the same CVE. The range is bounded to the product's base build so a fix for one Windows
+    release can never be compared against another release's build numbers."""
+    by_cve: dict[str, list] = defaultdict(list)
+    for r in rows:
+        by_cve[r.cve_id].append(r)
+    created = 0
+    now = datetime.now(UTC)
+    for cve, rs in by_cve.items():
+        if db.get(CveRecord, cve) is None:
+            first = rs[0]
+            sev = (first.severity or "").upper()
+            db.add(CveRecord(cve_id=cve, description=first.title or f"Microsoft security update {first.release}",
+                             published_at=now, last_modified_at=now, vuln_status="MSRC", content_hash="",
+                             severity=None, in_cisa_kev=False, source_id=source_id,
+                             references=[f"https://msrc.microsoft.com/update-guide/vulnerability/{cve}"],
+                             impact={"msrc_severity": sev} if sev else None))
+            created += 1
+        db.flush()
+        db.execute(delete(CveAffectedProduct).where(CveAffectedProduct.cve_id == cve, CveAffectedProduct.ecosystem == "MSRC"))
+        for r in rs:
+            base = ".".join(r.fixed_build.split(".")[:3]) + ".0"
+            db.add(CveAffectedProduct(
+                cve_id=cve, ecosystem="MSRC", vendor="microsoft", product=r.product, vulnerable=True,
+                version_start_including=base, version_end_excluding=r.fixed_build, target_platform="windows",
+                config_node={"kb": r.kb, "url": r.url, "product_name": r.product_name, "arch": r.arch,
+                             "release": r.release, "msrc_severity": r.severity}))
+    db.flush()
+    return {"cves": len(by_cve), "rows": len(rows), "created": created}

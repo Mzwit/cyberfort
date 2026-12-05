@@ -65,7 +65,8 @@ class LoginRequest(Strict):
 
 
 class RefreshRequest(Strict):
-    refresh_token: str = Field(min_length=20, max_length=200)
+    """Omit `refresh_token` in cookie mode (header `X-Cyberfort-Session: cookie`)."""
+    refresh_token: str | None = Field(default=None, min_length=20, max_length=200)
 
 
 class ChangePasswordRequest(Strict):
@@ -75,7 +76,8 @@ class ChangePasswordRequest(Strict):
 
 class TokenPair(BaseModel):
     access_token: str
-    refresh_token: str
+    # None in cookie mode: the refresh token is then only in an httpOnly cookie.
+    refresh_token: str | None
     token_type: str = "bearer"  # noqa: S105
     expires_in: int
 

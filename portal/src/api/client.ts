@@ -11,12 +11,13 @@ export class ApiError extends Error {
 }
 
 const BASE = "/api/v1";
-const REFRESH_KEY = "cyberfort.refresh";
+const HINT_KEY = "cyberfort.session"; // non-secret hint that a session cookie may exist
+const SESSION = { "X-Cyberfort-Session": "cookie" };
 
 /**
- * Token handling: the access token lives only in memory. The refresh token is kept in
- * sessionStorage so a page reload keeps the session; it is cleared when the tab closes or on
- * sign-out (which also revokes it server-side).
+ * Token handling: the access token lives only in memory. The refresh token is an httpOnly,
+ * SameSite=Strict cookie scoped to /api/v1/auth that page scripts cannot read; the backend only
+ * honours it on requests carrying the X-Cyberfort-Session header.
  */
 let accessToken: string | null = null;
 let refreshing: Promise<boolean> | null = null;
@@ -28,12 +29,12 @@ export function setSessionLostHandler(fn: (() => void) | null) {
 
 export function storeTokens(t: TokenPair | null) {
   accessToken = t?.access_token ?? null;
-  if (t) sessionStorage.setItem(REFRESH_KEY, t.refresh_token);
-  else sessionStorage.removeItem(REFRESH_KEY);
+  if (t) localStorage.setItem(HINT_KEY, "1");
+  else localStorage.removeItem(HINT_KEY);
 }
 
 export function hasStoredSession(): boolean {
-  return sessionStorage.getItem(REFRESH_KEY) !== null;
+  return localStorage.getItem(HINT_KEY) !== null;
 }
 
 async function detail(res: Response): Promise<string> {
@@ -49,15 +50,10 @@ async function detail(res: Response): Promise<string> {
 }
 
 export async function refreshSession(): Promise<boolean> {
-  const rt = sessionStorage.getItem(REFRESH_KEY);
-  if (!rt) return false;
+  if (!hasStoredSession()) return false;
   refreshing ??= (async () => {
     try {
-      const res = await fetch(`${BASE}/auth/refresh`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: rt }),
-      });
+      const res = await fetch(`${BASE}/auth/refresh`, { method: "POST", headers: SESSION, credentials: "same-origin" });
       if (!res.ok) {
         storeTokens(null);
         return false;
@@ -75,7 +71,9 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   const doFetch = () =>
     fetch(`${BASE}${path}`, {
       method: init.method ?? "GET",
+      credentials: "same-origin",
       headers: {
+        ...SESSION,
         ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(init.auth !== false && accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },

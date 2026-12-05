@@ -1577,10 +1577,13 @@ export interface components {
             /** Web Protection */
             web_protection?: boolean | null;
         };
-        /** RefreshRequest */
+        /**
+         * RefreshRequest
+         * @description Omit `refresh_token` in cookie mode (header `X-Cyberfort-Session: cookie`).
+         */
         RefreshRequest: {
             /** Refresh Token */
-            refresh_token: string;
+            refresh_token?: string | null;
         };
         /** RegisterRequest */
         RegisterRequest: {
@@ -1880,7 +1883,7 @@ export interface components {
             /** Expires In */
             expires_in: number;
             /** Refresh Token */
-            refresh_token: string;
+            refresh_token: string | null;
             /**
              * Token Type
              * @default bearer
@@ -2523,9 +2526,9 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
-                "application/json": components["schemas"]["RefreshRequest"];
+                "application/json": components["schemas"]["RefreshRequest"] | null;
             };
         };
         responses: {

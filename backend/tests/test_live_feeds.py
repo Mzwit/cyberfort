@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
-from app.intel.sources import epss, kev, nvd, osv_android
+from app.intel.sources import epss, kev, msrc, nvd, osv_android
 
 pytestmark = pytest.mark.skipif(os.environ.get("CYBERFORT_LIVE_FEEDS") != "1", reason="live feeds not enabled")
 
@@ -43,3 +43,14 @@ def test_osv_android_live():
 
 def test_hosts_reachable():
     assert httpx.get("https://api.osv.dev/v1/vulns/CVE-2024-3094", timeout=30).status_code == 200
+
+
+def test_msrc_live():
+    """The real August 2024 document must yield the fixed builds and KBs the offline fixture assumes."""
+    c = msrc.MsrcClient("https://api.msrc.microsoft.com/cvrf/v3.0")
+    assert any(r["ID"] == "2024-Aug" for r in c.releases())
+    rows = [r for r in msrc.parse_cvrf(c.document("2024-Aug")) if r.cve_id == "CVE-2024-38063"]
+    got = {(r.product, r.arch): (r.fixed_build, r.kb) for r in rows}
+    assert got[("windows_11_23h2", "x64")] == ("10.0.22631.4037", "5041585"), got
+    assert got[("windows_10_22h2", "x64")] == ("10.0.19045.4780", "5041580"), got
+    assert got[("windows_server_2022", "x64")] == ("10.0.20348.2655", "5041160"), got

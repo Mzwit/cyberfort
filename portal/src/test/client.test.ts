@@ -12,12 +12,15 @@ afterEach(() => {
 
 describe("api client", () => {
   it("refreshes once on 401 and retries with the new token", async () => {
-    storeTokens({ access_token: "old", refresh_token: "r1", expires_in: 1, token_type: "bearer" });
+    storeTokens({ access_token: "old", refresh_token: null, expires_in: 1, token_type: "bearer" });
     const calls: { url: string; auth: string | null }[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
-      const auth = (init.headers as Record<string, string>).Authorization ?? null;
+      const h = init.headers as Record<string, string>;
+      expect(h["X-Cyberfort-Session"]).toBe("cookie");
+      expect(init.body ?? null).toBeNull();
+      const auth = h.Authorization ?? null;
       calls.push({ url, auth });
-      if (url.endsWith("/auth/refresh")) return json(200, { access_token: "new", refresh_token: "r2", expires_in: 1800 });
+      if (url.endsWith("/auth/refresh")) return json(200, { access_token: "new", refresh_token: null, expires_in: 1800 });
       return auth === "Bearer new" ? json(200, { ok: true }) : json(401, { detail: "expired" });
     }));
     expect(await api("/devices")).toEqual({ ok: true });
@@ -26,14 +29,14 @@ describe("api client", () => {
       ["/api/v1/auth/refresh", null],
       ["/api/v1/devices", "Bearer new"],
     ]);
-    expect(sessionStorage.getItem("cyberfort.refresh")).toBe("r2");
+    expect(localStorage.getItem("cyberfort.session")).toBe("1");
   });
 
   it("drops the session when refresh fails and surfaces the API's message", async () => {
-    storeTokens({ access_token: "old", refresh_token: "bad", expires_in: 1, token_type: "bearer" });
+    storeTokens({ access_token: "old", refresh_token: null, expires_in: 1, token_type: "bearer" });
     vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.endsWith("/auth/refresh") ? json(401, { detail: "revoked" }) : json(401, { detail: "Not authenticated" }))));
     await expect(api("/devices")).rejects.toMatchObject({ status: 401, message: "Not authenticated" });
-    expect(sessionStorage.getItem("cyberfort.refresh")).toBeNull();
+    expect(localStorage.getItem("cyberfort.session")).toBeNull();
   });
 
   it("formats validation errors", async () => {

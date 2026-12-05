@@ -17,6 +17,43 @@ logger = logging.getLogger("cyberfort.http")
 _REQ_ID_OK = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
 
 
+class BodyLimit:
+    """Rejects request bodies over `limit` bytes with 413 before the application reads them, whether
+    or not the client sent Content-Length (chunked bodies are counted as they stream in)."""
+
+    def __init__(self, app, limit: int):
+        self.app, self.limit = app, limit
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        for k, v in scope.get("headers", []):
+            if k == b"content-length" and v.isdigit() and int(v) > self.limit:
+                return await JSONResponse({"detail": "Request body too large"}, status_code=413)(scope, receive, send)
+        seen = 0
+        rejected = False
+
+        async def guarded_send(msg):
+            if not rejected:
+                await send(msg)
+
+        async def limited():
+            nonlocal seen, rejected
+            if rejected:
+                return {"type": "http.disconnect"}
+            msg = await receive()
+            if msg["type"] == "http.request":
+                seen += len(msg.get("body", b""))
+                if seen > self.limit:
+                    # Answer now and tell the app the client went away; its own response is dropped.
+                    await JSONResponse({"detail": "Request body too large"}, status_code=413)(scope, receive, send)
+                    rejected = True
+                    return {"type": "http.disconnect"}
+            return msg
+
+        await self.app(scope, limited, guarded_send)
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging()
@@ -25,8 +62,9 @@ def create_app() -> FastAPI:
         version="0.1.0",
         docs_url=None if settings.environment == "production" else "/docs",
         redoc_url=None,
-        openapi_url="/openapi.json",
+        openapi_url=None if settings.environment == "production" else "/openapi.json",
     )
+    app.add_middleware(BodyLimit, limit=settings.max_request_bytes)
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False,
                            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],

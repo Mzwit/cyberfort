@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     # Ingest limits
     max_events_per_batch: int = 500
     max_inventory_items: int = 5000
+    # Hard cap on any request body, enforced before JSON parsing (also for chunked uploads).
+    max_request_bytes: int = 8 * 1024 * 1024
 
     # Vulnerability intelligence (Phase 5)
     nvd_api_key: str | None = None

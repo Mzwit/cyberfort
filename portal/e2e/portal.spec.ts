@@ -64,6 +64,12 @@ test("owner sees reported facts, triages a threat and the audit chain verifies",
   await expect(stat("Active threats")).toHaveText("1");
   await expect(stat("Real-time protection off")).toHaveText("1");
 
+  // The refresh token is an httpOnly cookie: invisible to page scripts and absent from web storage.
+  const exposed = await page.evaluate(() => document.cookie + JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
+  expect(exposed).not.toMatch(/cf_refresh|refresh_token/);
+  const cookie = (await page.context().cookies()).find((c) => c.name === "cf_refresh");
+  expect(cookie?.httpOnly).toBe(true);
+  expect(cookie?.sameSite).toBe("Strict");
   await page.reload();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible(); // session survives reload
   await shot(page, "overview");

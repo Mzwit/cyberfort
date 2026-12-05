@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.intel import matcher, store
-from app.intel.sources import epss, kev, nvd, osv_android
+from app.intel.sources import epss, kev, msrc, nvd, osv_android
 from app.models import Device, ThreatIntelligenceSource
 from app.services import audit
 
@@ -117,6 +117,30 @@ def sync_android(db: Session, settings: Settings, fetcher=osv_android.fetch) -> 
         result = store.apply_android(db, rows, src.id)
         src.sync_cursor = {"last_run": datetime.now(UTC).isoformat(), "rows": len(rows)}
         return result
+
+    return _run(db, src, job)
+
+
+def sync_msrc(db: Session, settings: Settings, client: msrc.MsrcClient | None = None) -> dict:
+    """Fetches every MSRC release document revised since the last successful run (MSRC re-issues
+    documents when it adds products or fixes), or the newest three releases on the first run."""
+    src = _source(db, "vendor_advisory", "MSRC")
+
+    def job():
+        c = client or msrc.MsrcClient(src.url)
+        cursor = (src.sync_cursor or {}).get("max_release_date")
+        releases = c.releases()
+        ids = msrc.changed_releases(releases, datetime.fromisoformat(cursor) if cursor else None)
+        totals = {"releases": 0, "cves": 0, "rows": 0, "created": 0}
+        for rid in ids:
+            res = store.apply_msrc(db, msrc.parse_cvrf(c.document(rid)), src.id)
+            totals["releases"] += 1
+            for k in ("cves", "rows", "created"):
+                totals[k] += res[k]
+        dates = [r["CurrentReleaseDate"] for r in releases if r.get("CurrentReleaseDate")]
+        newest = max((datetime.fromisoformat(d.replace("Z", "+00:00")) for d in dates), default=None)
+        src.sync_cursor = {"max_release_date": (newest or datetime.now(UTC)).isoformat(), "last_ids": ids}
+        return totals
 
     return _run(db, src, job)
 

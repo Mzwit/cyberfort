@@ -27,7 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     co.add_argument("--org", required=True)
     co.add_argument("--email", required=True)
     isync = sub.add_parser("intel-sync", help="synchronise vulnerability feeds")
-    isync.add_argument("source", choices=["nvd", "kev", "epss", "android", "all"])
+    isync.add_argument("source", choices=["nvd", "kev", "epss", "android", "msrc", "all"])
     sub.add_parser("intel-match", help="re-assess all active devices against the CVE database")
     sched = sub.add_parser("intel-scheduler", help="run feed syncs and matching on a fixed schedule (foreground)")
     sched.add_argument("--once", action="store_true", help="run every due job once and exit")
@@ -73,8 +73,9 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"organisation_id": str(org.id), "user_id": str(u.id)}))
         elif args.cmd == "intel-sync":
             from app.intel import sync
-            jobs = {"kev": sync.sync_kev, "nvd": sync.sync_nvd, "epss": sync.sync_epss, "android": sync.sync_android}
-            for name in (["kev", "nvd", "android", "epss"] if args.source == "all" else [args.source]):
+            jobs = {"kev": sync.sync_kev, "nvd": sync.sync_nvd, "epss": sync.sync_epss, "android": sync.sync_android,
+                    "msrc": sync.sync_msrc}
+            for name in (["kev", "nvd", "msrc", "android", "epss"] if args.source == "all" else [args.source]):
                 print(json.dumps({name: jobs[name](db, get_settings())}, default=str))
         elif args.cmd == "intel-match":
             from app.intel import sync
@@ -125,14 +126,14 @@ def main(argv: list[str] | None = None) -> int:
 
 
 # Feed cadence from docs/architecture/06-cve-workflow.md.
-_SCHEDULE = [("kev", 24 * 3600), ("nvd", 2 * 3600), ("android", 24 * 3600), ("epss", 24 * 3600), ("match", 2 * 3600)]
+_SCHEDULE = [("kev", 24 * 3600), ("nvd", 2 * 3600), ("android", 24 * 3600), ("msrc", 6 * 3600), ("epss", 24 * 3600), ("match", 2 * 3600)]
 
 
 def _scheduler(once: bool) -> int:
     from app.intel import sync
     last: dict[str, float] = {}
     jobs = {"kev": sync.sync_kev, "nvd": sync.sync_nvd, "epss": sync.sync_epss, "android": sync.sync_android,
-            "match": sync.match_all}
+            "msrc": sync.sync_msrc, "match": sync.match_all}
     while True:
         for name, every in _SCHEDULE:
             if time.monotonic() - last.get(name, -1e12) < every:

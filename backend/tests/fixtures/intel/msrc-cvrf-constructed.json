@@ -1,0 +1,41 @@
+{
+  "_note": "Constructed to the MSRC CVRF v3.0 JSON schema for offline tests (the build cloud cannot reach api.msrc.microsoft.com). Values follow Microsoft's August 2024 release; the live test in test_live_feeds.py checks the parser against the real document.",
+  "DocumentTitle": {"Value": "August 2024 Security Updates"},
+  "DocumentTracking": {"Identification": {"ID": {"Value": "2024-Aug"}}, "CurrentReleaseDate": "2024-08-13T07:00:00Z"},
+  "ProductTree": {
+    "FullProductName": [
+      {"ProductID": "12243", "Value": "Windows 11 Version 23H2 for x64-based Systems"},
+      {"ProductID": "12242", "Value": "Windows 11 Version 23H2 for ARM64-based Systems"},
+      {"ProductID": "11929", "Value": "Windows 10 Version 22H2 for x64-based Systems"},
+      {"ProductID": "11923", "Value": "Windows Server 2022"},
+      {"ProductID": "11924", "Value": "Windows Server 2022 (Server Core installation)"},
+      {"ProductID": "11762", "Value": "Microsoft Office LTSC 2021 for 64-bit editions"}
+    ]
+  },
+  "Vulnerability": [
+    {
+      "Title": {"Value": "Windows TCP/IP Remote Code Execution Vulnerability"},
+      "CVE": "CVE-2024-38063",
+      "ProductStatuses": [{"ProductID": ["12243", "12242", "11929", "11923", "11924"], "Type": 3}],
+      "Threats": [
+        {"Description": {"Value": "Critical"}, "ProductID": ["12243", "12242", "11929", "11923", "11924"], "Type": 3}
+      ],
+      "Remediations": [
+        {"Description": {"Value": "5041585"}, "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5041585",
+         "ProductID": ["12243", "12242"], "Type": 2, "SubType": "Security Update", "FixedBuild": "10.0.22631.4037"},
+        {"Description": {"Value": "5041580"}, "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5041580",
+         "ProductID": ["11929"], "Type": 2, "SubType": "Security Update", "FixedBuild": "10.0.19045.4780"},
+        {"Description": {"Value": "5041160"}, "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5041160",
+         "ProductID": ["11923", "11924"], "Type": 2, "SubType": "Security Update", "FixedBuild": "10.0.20348.2655"},
+        {"Description": {"Value": "Release Notes"}, "URL": "https://support.microsoft.com/", "ProductID": ["12243"], "Type": 2}
+      ]
+    },
+    {
+      "Title": {"Value": "Microsoft Office Remote Code Execution Vulnerability"},
+      "CVE": "CVE-2024-38200",
+      "ProductStatuses": [{"ProductID": ["11762"], "Type": 3}],
+      "Threats": [{"Description": {"Value": "Important"}, "ProductID": ["11762"], "Type": 3}],
+      "Remediations": [{"Description": {"Value": "Click to Run"}, "ProductID": ["11762"], "Type": 2, "SubType": "Security Update", "FixedBuild": "16.0.14332.20763"}]
+    }
+  ]
+}

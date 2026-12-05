@@ -24,10 +24,12 @@ number instead: what was reported, when, and what is missing.
 
 ## Security notes
 
-- The access token is kept only in memory. The refresh token is in `sessionStorage`, so a reload
-  keeps the session and closing the tab ends it. Sign-out revokes every refresh token on the server.
-  A move to an httpOnly cookie is part of Phase 8 hardening, because the backend currently returns
-  refresh tokens in the response body.
+- The access token is kept only in memory. The refresh token is an **httpOnly, SameSite=Strict
+  cookie** scoped to `/api/v1/auth`, so page scripts (and any XSS bug) cannot read it. The backend
+  accepts that cookie only on requests that carry the `X-Cyberfort-Session: cookie` header, which
+  blocks cross-site request forgery. Refresh tokens are single-use: reusing one revokes the whole
+  session family. Sign-out revokes every refresh token and clears the cookie. API clients that do
+  not send the header keep the plain JSON token mode.
 - In production, nginx serves the portal and the API from the same origin, so no CORS is needed. It
   sends a strict CSP (`script-src 'self'`, no inline scripts), `frame-ancestors 'none'`,
   `nosniff` and `no-referrer`. See [`nginx.conf`](nginx.conf).

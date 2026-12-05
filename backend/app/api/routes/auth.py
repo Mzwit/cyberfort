@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import select
 
 from app.api.deps import DB, CurrentUser, client_ip, rate_limit
@@ -28,10 +28,40 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 _BAD_LOGIN = HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
 
+# Browser session mode. A client that sends `X-Cyberfort-Session: cookie` gets its refresh token only
+# as an httpOnly, SameSite=Strict cookie scoped to /api/v1/auth, so page scripts (and an XSS bug)
+# can never read it. Cookie-based refresh also requires that header: a cross-site form or image
+# cannot set custom headers, which together with SameSite=Strict blocks CSRF on /auth/refresh.
+SESSION_HEADER = "x-cyberfort-session"
+REFRESH_COOKIE = "cf_refresh"
+COOKIE_PATH = "/api/v1/auth"
+
+
+def _cookie_mode(request: Request) -> bool:
+    return request.headers.get(SESSION_HEADER, "").lower() == "cookie"
+
+
+def _deliver(tokens: dict, request: Request, response: Response) -> dict:
+    if not _cookie_mode(request):
+        return tokens
+    s = get_settings()
+    response.set_cookie(
+        REFRESH_COOKIE, tokens["refresh_token"], max_age=s.refresh_token_days * 86400, path=COOKIE_PATH,
+        httponly=True, samesite="strict", secure=s.environment != "development",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return {**tokens, "refresh_token": None}
+
+
+def _clear_cookie(response: Response) -> None:
+    s = get_settings()
+    response.delete_cookie(REFRESH_COOKIE, path=COOKIE_PATH, httponly=True, samesite="strict",
+                           secure=s.environment != "development")
+
 
 @router.post("/register", response_model=TokenPair, status_code=201,
              dependencies=[rate_limit("register", "rate_limit_login")])
-def register(body: RegisterRequest, db: DB, request: Request):
+def register(body: RegisterRequest, db: DB, request: Request, response: Response):
     """Self-service sign-up: creates a new organisation with the caller as its owner."""
     email = body.email.lower()
     validate_password_strength(body.password, email)
@@ -49,11 +79,11 @@ def register(body: RegisterRequest, db: DB, request: Request):
                  target_type="organisation", target_id=org.id, ip=ip)
     tokens = issue_tokens(db, user, ip)
     db.commit()
-    return tokens
+    return _deliver(tokens, request, response)
 
 
 @router.post("/login", response_model=TokenPair, dependencies=[rate_limit("login", "rate_limit_login")])
-def login(body: LoginRequest, db: DB, request: Request):
+def login(body: LoginRequest, db: DB, request: Request, response: Response):
     s = get_settings()
     email = body.email.lower()
     ip = client_ip(request)
@@ -90,26 +120,36 @@ def login(body: LoginRequest, db: DB, request: Request):
                  organisation_id=user.organisation_id, ip=ip)
     tokens = issue_tokens(db, user, ip)
     db.commit()
-    return tokens
+    return _deliver(tokens, request, response)
 
 
 @router.post("/refresh", response_model=TokenPair, dependencies=[rate_limit("refresh", "rate_limit_login")])
-def refresh(body: RefreshRequest, db: DB, request: Request):
+def refresh(request: Request, response: Response, db: DB, body: RefreshRequest | None = None):
     ip = client_ip(request)
-    user, result = rotate_refresh(db, body.refresh_token, ip)
+    presented = body.refresh_token if body else None
+    if presented is None and _cookie_mode(request):
+        presented = request.cookies.get(REFRESH_COOKIE)
+    if not presented:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid refresh token")
+    user, result = rotate_refresh(db, presented, ip)
     if user is None:
         if result == "reuse":
             audit.record(db, action="auth.refresh_reuse_detected", actor_type="system", outcome="failure", ip=ip)
         db.commit()
+        if _cookie_mode(request):
+            _clear_cookie(response)
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid refresh token",
+                                headers={"set-cookie": response.headers["set-cookie"]})
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid refresh token")
     db.commit()
-    return result
+    return _deliver(result, request, response)
 
 
 @router.post("/logout", status_code=204)
-def logout(user: CurrentUser, db: DB, request: Request):
+def logout(user: CurrentUser, db: DB, request: Request, response: Response):
     """Revokes every refresh token of the user (all sessions)."""
     revoke_all_for_user(db, user.id)
+    _clear_cookie(response)
     audit.record(db, action="auth.logout", actor_type="user", actor_id=user.id,
                  organisation_id=user.organisation_id, ip=client_ip(request))
     db.commit()
