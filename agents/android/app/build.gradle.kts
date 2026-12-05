@@ -9,7 +9,10 @@ plugins {
 
 android {
     namespace = "io.cyberfort.android"
-    compileSdk = 37
+    // Compose BOM 2026.11.01 libraries require compileSdk 37.1 or later.
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "io.cyberfort.android"

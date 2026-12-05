@@ -9,7 +9,7 @@ namespace Cyberfort.Agent.Tests;
 public sealed class TempDir : IDisposable
 {
     public string Path { get; } = Directory.CreateTempSubdirectory("cf-test-").FullName;
-    public string Sub(string name) { var p = System.IO.Path.Combine(Path, name); Directory.CreateDirectory(System.IO.Path.GetDirectoryName(p)!); return p; }
+    public string Sub(string name) { var p = System.IO.Path.GetFullPath(System.IO.Path.Combine(Path, name)); Directory.CreateDirectory(System.IO.Path.GetDirectoryName(p)!); return p; }
     public void Dispose() => Directory.Delete(Path, recursive: true);
 }
 
