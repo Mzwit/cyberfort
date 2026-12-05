@@ -135,7 +135,7 @@ private fun AppsScreen(vm: MainViewModel) {
 @Composable
 private fun AppCard(a: AppAssessmentEntity, onOpen: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth(), onClick = { expanded = !expanded }) {
+    Card(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Text("${a.label} (${a.riskLevel}${if (a.verdict != "clean") ", ${a.verdict}" else ""})", style = MaterialTheme.typography.titleMedium)
             Text(a.packageName, style = MaterialTheme.typography.bodySmall)

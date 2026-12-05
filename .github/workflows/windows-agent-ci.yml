@@ -1,5 +1,6 @@
 name: windows-agent-ci
 on:
+  workflow_dispatch:
   push:
     paths: ["agents/windows/**", "engines/scan-core/**", ".github/workflows/windows-agent-ci.yml"]
   pull_request:

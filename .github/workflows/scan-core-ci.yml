@@ -1,5 +1,6 @@
 name: scan-core-ci
 on:
+  workflow_dispatch:
   push:
     paths: ["engines/scan-core/**", ".github/workflows/scan-core-ci.yml"]
   pull_request:

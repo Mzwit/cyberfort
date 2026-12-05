@@ -9,7 +9,7 @@ plugins {
 
 android {
     namespace = "io.cyberfort.android"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "io.cyberfort.android"
