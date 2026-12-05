@@ -62,6 +62,16 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -e ".[dev]"
-      - run: pytest tests/test_live_feeds.py -o addopts="" -v -p no:cacheprovider --noconftest
+      - run: pytest tests/test_live_feeds.py -o addopts="" -v -p no:cacheprovider --noconftest --junitxml=live.xml
         env:
           CYBERFORT_LIVE_FEEDS: "1"
+      - name: Report failing live-feed tests as annotations
+        if: failure()
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          for tc in ET.parse("live.xml").iter("testcase"):
+              for f in list(tc.findall("failure")) + list(tc.findall("error")):
+                  msg = ((f.get("message") or "") + " | " + (f.text or "")[-1500:]).replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+                  print(f"::error title={tc.get('name')}::{msg}")
+          PY
