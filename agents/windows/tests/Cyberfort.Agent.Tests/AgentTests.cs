@@ -243,3 +243,16 @@ public class RealtimeNoiseTests
         Assert.Equal(0, store.OutboxCount());
     }
 }
+
+public class OsInfoTests
+{
+    [Fact]
+    public void Windows_11_is_detected_from_the_build_number()
+    {
+        Assert.Equal("Windows 11 Pro", Cyberfort.Agent.Core.Status.OsInfo.Normalise("Windows 10 Pro", "22631", "Client"));
+        Assert.Equal("Windows 10 Pro", Cyberfort.Agent.Core.Status.OsInfo.Normalise("Windows 10 Pro", "19045", "Client"));
+        Assert.Equal("Windows Server 2022 Standard", Cyberfort.Agent.Core.Status.OsInfo.Normalise("Windows Server 2022 Standard", "20348", "Server"));
+        var os = Cyberfort.Agent.Core.Status.OsInfo.Read();
+        Assert.Matches(@"^\d+\.\d+\.\d+\.\d+$", os.Version);
+    }
+}

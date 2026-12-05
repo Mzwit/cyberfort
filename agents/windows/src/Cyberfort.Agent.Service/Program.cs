@@ -31,8 +31,9 @@ switch (args)
 {
     case ["enroll", "--token", var token]:
         if (rt.Backend is null) { Console.Error.WriteLine("Agent:BackendUrl is not configured"); return 2; }
-        var creds = await rt.Backend.EnrollAsync(new EnrollRequest(token, "windows", Environment.MachineName, "Windows",
-            Environment.OSVersion.Version.ToString(), null, System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant(),
+        var os = Cyberfort.Agent.Core.Status.OsInfo.Read();
+        var creds = await rt.Backend.EnrollAsync(new EnrollRequest(token, "windows", Environment.MachineName, os.Name,
+            os.Version, os.DisplayVersion, System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant(),
             typeof(AgentOptions).Assembly.GetName().Version?.ToString() ?? "0.0.0"));
         rt.SaveCredentials(creds);
         Console.WriteLine($"Enrolled as device {creds.DeviceId}");

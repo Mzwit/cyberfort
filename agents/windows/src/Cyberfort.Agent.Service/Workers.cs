@@ -62,10 +62,12 @@ public sealed class SyncWorker(AgentRuntime rt, ILogger<SyncWorker> log) : Backg
     private async Task HeartbeatAsync(CancellationToken ct)
     {
         var d = DefenderStatusReader.Read();
+        var os = Cyberfort.Agent.Core.Status.OsInfo.Read();
         var hb = new
         {
             agent_version = typeof(SyncWorker).Assembly.GetName().Version?.ToString() ?? "0.0.0",
-            os_version = Environment.OSVersion.Version.ToString(),
+            os_version = os.Version,
+            os_build = os.DisplayVersion,
             protection = new
             {
                 realtime_protection = rt.Options.RealtimeMonitoring,
