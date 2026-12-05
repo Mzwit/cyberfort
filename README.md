@@ -1,0 +1,38 @@
+# CYBERFORT
+
+AI-assisted endpoint security platform for Windows 10/11 and Android, with a central security-intelligence backend.
+
+## Status (December 2026)
+
+| Component | State |
+|---|---|
+| Architecture and design (Phase 1) | Done: [`docs/architecture/`](docs/architecture/) |
+| Backend foundation (Phase 2): auth, RBAC, device enrolment, security APIs, audit trail, migrations | **Implemented and tested** — [`backend/`](backend/) |
+| Detection engine, Windows agent, Android app, CVE intelligence, ML, portal | Not started. Their directories contain only a README describing the plan. |
+
+Nothing in this repository fabricates detections or security status. The backend stores only what agents report.
+
+## Quick start (backend)
+
+```bash
+cd deploy
+cp .env.example .env   # set POSTGRES_PASSWORD and CYBERFORT_JWT_SECRET
+docker compose up --build
+# API: http://127.0.0.1:8000  (OpenAPI UI at /docs when not in production mode)
+```
+
+Run the tests: see [`backend/README.md`](backend/README.md).
+
+## Documentation
+
+1. [Technical architecture](docs/architecture/01-technical-architecture.md)
+2. [Module breakdown](docs/architecture/02-module-breakdown.md)
+3. [Repository structure](docs/architecture/03-repository-structure.md)
+4. [Database ERD](docs/architecture/04-database-erd.md)
+5. [Windows and Android component diagrams](docs/architecture/05-component-diagrams.md)
+6. [CVE intelligence workflow](docs/architecture/06-cve-workflow.md)
+7. [Secure update workflow](docs/architecture/07-secure-update-workflow.md)
+8. [Roadmap](docs/architecture/08-roadmap.md)
+9. [SDKs, libraries and tools](docs/architecture/09-sdks-libraries-tools.md)
+10. [Risk assessment](docs/architecture/10-risk-assessment.md)
+- [API reference (OpenAPI)](docs/api/openapi.json) and [backend API guide](backend/README.md#api)

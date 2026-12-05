@@ -1,0 +1,232 @@
+"""Endpoints called by CYBERFORT agents (Windows service / Android app) using device credentials."""
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, HTTPException, Request, status
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+
+from app.api.deps import DB, CurrentDevice, client_ip, rate_limit
+from app.core.config import get_settings
+from app.core.security import create_access_token, hash_secret, new_secret, secrets_equal
+from app.models import (
+    DetectedThreat,
+    Device,
+    DeviceGroup,
+    DevicePlatform,
+    DevicePolicy,
+    EnrollmentToken,
+    NetworkEvent,
+    Notification,
+    ScanResult,
+    ScanSession,
+    SecurityEvent,
+)
+from app.schemas.common import (
+    DeviceEnrollRequest,
+    DeviceEnrollResponse,
+    DeviceTokenRequest,
+    DeviceTokenResponse,
+    EventBatch,
+    HeartbeatRequest,
+    HeartbeatResponse,
+    IngestResult,
+    InventoryResult,
+    InventoryUpload,
+    NetworkEventBatch,
+    PolicyOut,
+    ScanReport,
+    ScanSessionOut,
+)
+from app.services import audit
+from app.services.auth import credential_epoch
+from app.services.inventory import replace_snapshot
+
+router = APIRouter(prefix="/agent", tags=["agent"])
+_NOTIFY_SEVERITIES = {"high", "critical"}
+
+
+def _device_token(device: Device) -> dict:
+    token, ttl = create_access_token(
+        subject=str(device.id), kind="device_access", org_id=str(device.organisation_id),
+        extra={"crt": credential_epoch(device.credential_rotated_at)},
+    )
+    return {"access_token": token, "token_type": "bearer", "expires_in": ttl}
+
+
+@router.post("/enroll", response_model=DeviceEnrollResponse, status_code=201,
+             dependencies=[rate_limit("enroll", "rate_limit_enroll")])
+def enroll(body: DeviceEnrollRequest, db: DB, request: Request):
+    ip = client_ip(request)
+    now = datetime.now(UTC)
+    tok = db.execute(
+        select(EnrollmentToken).where(EnrollmentToken.token_hash == hash_secret(body.enrollment_token))
+        .with_for_update()
+    ).scalar_one_or_none()
+    if tok is None or tok.revoked_at or tok.expires_at <= now or tok.use_count >= tok.max_uses:
+        if tok is not None:
+            audit.record(db, action="device.enroll", actor_type="system", organisation_id=tok.organisation_id,
+                         target_type="enrollment_token", target_id=tok.id, outcome="failure", ip=ip,
+                         details={"reason": "token_unusable"})
+            db.commit()
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Enrolment token is invalid, expired or used up")
+    platform = db.execute(select(DevicePlatform).where(DevicePlatform.code == body.platform)).scalar_one()
+    secret = new_secret()
+    device = Device(
+        organisation_id=tok.organisation_id, platform_id=platform.id, group_id=tok.group_id,
+        hostname=body.hostname, os_name=body.os_name, os_version=body.os_version, os_build=body.os_build,
+        architecture=body.architecture, agent_version=body.agent_version,
+        hardware_fingerprint=body.hardware_fingerprint, credential_hash=hash_secret(secret), status="active",
+        last_seen_at=now, last_ip=ip,
+    )
+    db.add(device)
+    tok.use_count += 1
+    db.flush()
+    audit.record(db, action="device.enroll", actor_type="device", actor_id=device.id,
+                 organisation_id=device.organisation_id, target_type="device", target_id=device.id, ip=ip,
+                 details={"platform": body.platform, "hostname": body.hostname, "enrollment_token_id": str(tok.id)})
+    db.commit()
+    return DeviceEnrollResponse(device_id=device.id, device_secret=secret, organisation_id=device.organisation_id)
+
+
+@router.post("/token", response_model=DeviceTokenResponse,
+             dependencies=[rate_limit("device_token", "rate_limit_device_token")])
+def device_token(body: DeviceTokenRequest, db: DB, request: Request):
+    device = db.get(Device, body.device_id)
+    presented = hash_secret(body.device_secret)
+    if device is None or not secrets_equal(presented, device.credential_hash) or device.status != "active":
+        if device is not None:
+            audit.record(db, action="device.token", actor_type="device", actor_id=device.id,
+                         organisation_id=device.organisation_id, outcome="failure", ip=client_ip(request),
+                         details={"reason": "bad_secret" if device.status == "active" else device.status})
+            db.commit()
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid device credentials")
+    return _device_token(device)
+
+
+@router.post("/rotate-credential", response_model=DeviceEnrollResponse)
+def rotate_credential(device: CurrentDevice, db: DB, request: Request):
+    """Issue a new device secret; the old secret and all outstanding device tokens stop working."""
+    secret = new_secret()
+    device.credential_hash = hash_secret(secret)
+    device.credential_rotated_at = datetime.now(UTC)
+    audit.record(db, action="device.rotate_credential", actor_type="device", actor_id=device.id,
+                 organisation_id=device.organisation_id, target_type="device", target_id=device.id,
+                 ip=client_ip(request))
+    db.commit()
+    return DeviceEnrollResponse(device_id=device.id, device_secret=secret, organisation_id=device.organisation_id)
+
+
+def _effective_policy(db, device: Device) -> DevicePolicy | None:
+    policy_id = device.policy_id
+    if policy_id is None and device.group_id:
+        group = db.get(DeviceGroup, device.group_id)
+        policy_id = group.policy_id if group else None
+    return db.get(DevicePolicy, policy_id) if policy_id else None
+
+
+@router.post("/heartbeat", response_model=HeartbeatResponse)
+def heartbeat(body: HeartbeatRequest, device: CurrentDevice, db: DB, request: Request):
+    device.last_seen_at = datetime.now(UTC)
+    device.last_ip = client_ip(request)
+    device.agent_version = body.agent_version
+    if body.os_version:
+        device.os_version = body.os_version
+    if body.os_build:
+        device.os_build = body.os_build
+    if body.protection is not None:
+        device.security_state = body.protection.model_dump(mode="json", exclude_none=True)
+    policy = _effective_policy(db, device)
+    db.commit()
+    return HeartbeatResponse(server_time=datetime.now(UTC), policy_id=policy.id if policy else None,
+                             policy_version=policy.version if policy else None)
+
+
+@router.get("/policy", response_model=PolicyOut | None)
+def get_policy(device: CurrentDevice, db: DB):
+    return _effective_policy(db, device)
+
+
+@router.put("/inventory", response_model=InventoryResult)
+def upload_inventory(body: InventoryUpload, device: CurrentDevice, db: DB):
+    if len(body.items) > get_settings().max_inventory_items:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Too many inventory items")
+    result = replace_snapshot(db, device.id, body.items)
+    db.commit()
+    return result
+
+
+@router.post("/events", response_model=IngestResult)
+def ingest_events(body: EventBatch, device: CurrentDevice, db: DB):
+    """Idempotent batch ingest: re-sending the same client_event_id is counted as a duplicate, not stored twice."""
+    if len(body.events) > get_settings().max_events_per_batch:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Batch too large")
+    rows = [{**e.model_dump(), "organisation_id": device.organisation_id, "device_id": device.id}
+            for e in body.events]
+    stmt = insert(SecurityEvent).values(rows).on_conflict_do_nothing(
+        index_elements=["device_id", "client_event_id"]
+    ).returning(SecurityEvent.severity, SecurityEvent.summary, SecurityEvent.event_type)
+    inserted = db.execute(stmt).all()
+    for sev, summary, etype in inserted:
+        if sev in _NOTIFY_SEVERITIES:
+            db.add(Notification(organisation_id=device.organisation_id, device_id=device.id, severity=sev,
+                                title=f"{device.hostname}: {etype}", body=summary))
+    db.commit()
+    return IngestResult(accepted=len(inserted), duplicates=len(rows) - len(inserted))
+
+
+@router.post("/network-events", response_model=IngestResult)
+def ingest_network_events(body: NetworkEventBatch, device: CurrentDevice, db: DB):
+    if len(body.events) > get_settings().max_events_per_batch:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Batch too large")
+    rows = [{**e.model_dump(), "device_id": device.id} for e in body.events]
+    stmt = insert(NetworkEvent).values(rows).on_conflict_do_nothing(
+        index_elements=["device_id", "client_event_id"]
+    ).returning(NetworkEvent.id)
+    inserted = db.execute(stmt).all()
+    db.commit()
+    return IngestResult(accepted=len(inserted), duplicates=len(rows) - len(inserted))
+
+
+@router.post("/scans", response_model=ScanSessionOut, status_code=201)
+def report_scan(body: ScanReport, device: CurrentDevice, db: DB):
+    """Store a completed scan reported by the agent's local engine. The server never invents results."""
+    if body.finished_at < body.started_at:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "finished_at is before started_at")
+    existing = db.execute(select(ScanSession).where(
+        ScanSession.device_id == device.id, ScanSession.client_scan_id == body.client_scan_id
+    )).scalar_one_or_none()
+    if existing is not None:
+        return existing  # idempotent retry
+    threats = [r for r in body.results if r.threat is not None]
+    session = ScanSession(
+        device_id=device.id, client_scan_id=body.client_scan_id, scan_type=body.scan_type, status=body.status,
+        started_at=body.started_at, finished_at=body.finished_at, objects_scanned=body.objects_scanned,
+        threats_found=len(threats), engine_version=body.engine_version,
+        signature_version=body.signature_version, error=body.error,
+    )
+    db.add(session)
+    db.flush()
+    for r in body.results:
+        res = ScanResult(scan_session_id=session.id, object_path=r.object_path, sha256=r.sha256, verdict=r.verdict,
+                         detection_method=r.detection_method, threat_name=r.threat_name, confidence=r.confidence,
+                         explanation=r.explanation, details=r.details)
+        db.add(res)
+        if r.threat is not None:
+            db.flush()
+            t = r.threat
+            status_map = {"quarantined": "quarantined", "removed": "removed", "blocked": "active", "none": "active"}
+            db.add(DetectedThreat(
+                device_id=device.id, scan_result_id=res.id, threat_name=t.threat_name, family=t.family,
+                category=t.category, severity=t.severity, detection_method=t.detection_method,
+                confidence=t.confidence, explanation=t.explanation, sha256=r.sha256, object_path=r.object_path,
+                status=status_map[t.action_taken], detected_at=body.finished_at,
+            ))
+            if t.severity in _NOTIFY_SEVERITIES:
+                db.add(Notification(
+                    organisation_id=device.organisation_id, device_id=device.id, severity=t.severity,
+                    title=f"{device.hostname}: {t.threat_name} detected",
+                    body=f"{t.detection_method} detection ({t.confidence:.0%} confidence) in {r.object_path}. "
+                         f"Action taken: {t.action_taken}.",
+                ))
+    db.commit()
+    return session

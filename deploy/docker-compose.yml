@@ -1,0 +1,52 @@
+# Local / single-node deployment. For production, put TLS termination (e.g. Caddy, nginx, a cloud LB)
+# in front of `api`, use managed Postgres with backups, and inject secrets from a secret manager.
+name: cyberfort
+
+x-api-env: &api-env
+  CYBERFORT_ENVIRONMENT: ${CYBERFORT_ENVIRONMENT:-development}
+  CYBERFORT_DATABASE_URL: postgresql+psycopg://cyberfort:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/cyberfort
+  CYBERFORT_REDIS_URL: redis://redis:6379/0
+  CYBERFORT_JWT_SECRET: ${CYBERFORT_JWT_SECRET:?set CYBERFORT_JWT_SECRET (>=32 random chars)}
+  CYBERFORT_TRUST_FORWARDED_FOR: "true"
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: cyberfort
+      POSTGRES_USER: cyberfort
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cyberfort"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+
+  migrate:
+    build: ../backend
+    command: ["alembic", "upgrade", "head"]
+    environment: *api-env
+    depends_on:
+      db: {condition: service_healthy}
+
+  api:
+    build: ../backend
+    environment: *api-env
+    ports: ["127.0.0.1:8000:8000"]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+volumes:
+  pgdata:
