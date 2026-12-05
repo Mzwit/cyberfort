@@ -1,5 +1,8 @@
 package io.cyberfort.core.device
 
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.time.LocalDate
 
 /**
@@ -22,6 +25,33 @@ object BulletinMatcher {
     )
 
     enum class Status { AFFECTED, POSSIBLY_AFFECTED }
+
+    private val JSON = Json { ignoreUnknownKeys = true }
+
+    @Serializable
+    private data class RulesDoc(val format: Int, val entries: List<RuleEntry>)
+
+    @Serializable
+    private data class RuleEntry(
+        val cve: String,
+        val severity: String,
+        @SerialName("patch_level") val patchLevel: String,
+        @SerialName("affected_versions") val affectedVersions: List<String> = emptyList(),
+        val vendor: String? = null,
+        val component: String,
+    )
+
+    /**
+     * Parse the content of a verified `cve_rules` package (built by the backend's `android-rules`
+     * command and signed offline). Call only with content returned by SignedPackage.verify.
+     */
+    fun parseRules(content: String): List<Entry> {
+        val doc = JSON.decodeFromString(RulesDoc.serializer(), content)
+        require(doc.format == 1) { "unsupported cve_rules format ${doc.format}" }
+        return doc.entries.map {
+            Entry(it.cve, it.severity, LocalDate.parse(it.patchLevel), it.affectedVersions.toSet(), it.vendor, it.component)
+        }
+    }
 
     data class Match(val entry: Entry, val status: Status, val reason: String)
 

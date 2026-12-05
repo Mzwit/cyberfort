@@ -1,6 +1,8 @@
 name: backend-ci
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1"  # weekly live-feed check
   push:
     paths: ["backend/**", ".github/workflows/backend-ci.yml"]
   pull_request:
@@ -44,3 +46,20 @@ jobs:
         with:
           name: backend-sbom
           path: backend/sbom.cdx.json
+
+  # Real NVD / CISA KEV / FIRST EPSS / OSV feeds. The cloud dev container cannot reach them, so the
+  # parsers are verified against the live services here.
+  intel-live:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[dev]"
+      - run: pytest tests/test_live_feeds.py -o addopts="" -v -p no:cacheprovider --noconftest
+        env:
+          CYBERFORT_LIVE_FEEDS: "1"

@@ -19,6 +19,8 @@ dependencies = [
   "argon2-cffi>=23.1",
   "redis>=5.0",
   "email-validator>=2.1",
+  "httpx>=0.27",
+  "cryptography>=43",
 ]
 
 [project.optional-dependencies]

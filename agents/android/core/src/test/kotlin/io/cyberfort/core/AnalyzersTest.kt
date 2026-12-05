@@ -156,6 +156,18 @@ class WifiAndDeviceTest {
     }
 
     @Test
+    fun `parses backend cve_rules content`() {
+        val e = BulletinMatcher.parseRules(
+            "{\"format\":1,\"entries\":[{\"cve\":\"CVE-2026-28597\",\"severity\":\"high\",\"patch_level\":\"2026-11-01\"," +
+                "\"affected_versions\":[\"14\",\"15\",\"16\"],\"vendor\":null,\"component\":\"platform/frameworks/base\"}," +
+                "{\"cve\":\"CVE-2026-57554\",\"severity\":\"high\",\"patch_level\":\"2026-11-05\",\"affected_versions\":[]," +
+                "\"vendor\":\"qualcomm\",\"component\":\"linux_kernel:Qualcomm\"}]}")
+        assertEquals(2, e.size)
+        val m = BulletinMatcher.match(e, "16", LocalDate.of(2026, 10, 1), socVendor = "qualcomm")
+        assertEquals(listOf(BulletinMatcher.Status.AFFECTED, BulletinMatcher.Status.AFFECTED), m.map { it.status })
+    }
+
+    @Test
     fun `bulletin matching respects version, patch level and vendor`() {
         val e = listOf(
             BulletinMatcher.Entry("CVE-2026-0001", "high", LocalDate.of(2026, 11, 1), setOf("15", "16"), null, "Framework"),

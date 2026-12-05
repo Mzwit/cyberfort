@@ -215,6 +215,11 @@ class ProtectionState(Strict):
     last_quick_scan_at: datetime | None = None
     last_intel_sync_at: datetime | None = None
     device_integrity: Literal["ok", "warning", "compromised", "unknown"] | None = None
+    # Android: values used for Security Bulletin matching (Build.VERSION.SECURITY_PATCH, Build.SOC_MANUFACTURER).
+    security_patch: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    soc_manufacturer: str | None = Field(default=None, max_length=60)
+    manufacturer: str | None = Field(default=None, max_length=80)
+    model: str | None = Field(default=None, max_length=80)
 
 
 class HeartbeatRequest(Strict):
@@ -463,3 +468,85 @@ class OrganisationOut(ORM):
 class Page[T](BaseModel):
     items: list[T]
     next_cursor: str | None = None
+
+
+# ---------- vulnerability intelligence (Phase 5) ----------
+class VulnerabilityOut(BaseModel):
+    id: uuid.UUID
+    device_id: uuid.UUID
+    hostname: str
+    cve_id: str
+    status: str
+    risk_score: float | None
+    severity: str | None
+    cvss_score: float | None
+    in_cisa_kev: bool
+    epss_percentile: float | None
+    summary: str
+    match_evidence: dict
+    risk_factors: dict | None
+    assessed_at: datetime
+    resolved_at: datetime | None
+
+
+class VulnerabilityStatusUpdate(Strict):
+    status: Literal["mitigated", "needs_review"]
+    note: str = Field(min_length=3, max_length=1000)
+
+
+class CveAffectedOut(ORM):
+    vendor: str
+    product: str
+    ecosystem: str | None
+    cpe23_criteria: str | None
+    version_exact: str | None
+    version_start_including: str | None
+    version_start_excluding: str | None
+    version_end_including: str | None
+    version_end_excluding: str | None
+    target_platform: str | None
+
+
+class CveOut(ORM):
+    cve_id: str
+    description: str
+    published_at: datetime
+    last_modified_at: datetime
+    vuln_status: str | None
+    cvss_version: str | None
+    cvss_vector: str | None
+    cvss_score: float | None
+    severity: str | None
+    attack_vector: str | None
+    cwe_ids: list | None
+    references: list | None
+    in_cisa_kev: bool
+    kev_date_added: datetime | None
+    kev_due_date: datetime | None
+    kev_ransomware_use: str | None
+    epss_score: float | None
+    epss_percentile: float | None
+
+
+class CveDetailOut(CveOut):
+    affected: list[CveAffectedOut]
+
+
+class IntelSourceOut(ORM):
+    id: int
+    name: str
+    kind: str
+    enabled: bool
+    last_sync_started_at: datetime | None
+    last_success_at: datetime | None
+    last_error: str | None
+
+
+class ContentPackageOut(ORM):
+    component: str
+    channel: str
+    version: int
+    artifact_url: str
+    sha256: str
+    size_bytes: int
+    signing_key_id: str

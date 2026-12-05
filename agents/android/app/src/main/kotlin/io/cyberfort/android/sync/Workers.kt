@@ -45,6 +45,9 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                     realtimeProtection = false, // Android gives apps no real-time file-access hooks
                     networkProtection = DnsFilterVpnService.running, webProtection = DnsFilterVpnService.running,
                     engineVersion = "android-core-0.4.0", deviceIntegrity = posture.integrity,
+                    securityPatch = Build.VERSION.SECURITY_PATCH.takeIf { Regex("\\d{4}-\\d{2}-\\d{2}").matches(it) },
+                    socManufacturer = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MANUFACTURER.take(60) else null,
+                    manufacturer = Build.MANUFACTURER.take(80), model = Build.MODEL.take(80),
                 )))
         } catch (e: BackendException) {
             if (!e.permanent) return Result.retry()

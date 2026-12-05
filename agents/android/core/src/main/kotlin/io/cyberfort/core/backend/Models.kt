@@ -43,6 +43,12 @@ data class ProtectionState(
     @SerialName("last_full_scan_at") val lastFullScanAt: String? = null,
     @SerialName("last_quick_scan_at") val lastQuickScanAt: String? = null,
     @SerialName("device_integrity") val deviceIntegrity: String? = null,
+    /** Build.VERSION.SECURITY_PATCH, used by the backend for Android Security Bulletin matching. */
+    @SerialName("security_patch") val securityPatch: String? = null,
+    /** Build.SOC_MANUFACTURER (API 31+); lets chipset-vendor CVEs be matched instead of guessed. */
+    @SerialName("soc_manufacturer") val socManufacturer: String? = null,
+    val manufacturer: String? = null,
+    val model: String? = null,
 )
 
 @Serializable

@@ -1,0 +1,968 @@
+[
+ {
+  "schema_version": "1.9.2",
+  "id": "ASB-A-262884935",
+  "published": "2026-11-01T00:00:00Z",
+  "modified": "2026-12-04T16:44:25.793120280Z",
+  "aliases": [
+   "A-262884935",
+   "CVE-2026-28597"
+  ],
+  "details": "In writeGrantedUriPermissions of UriGrantsManagerService.java, there is a possible permission bypass due to improper input validation. This could lead to local escalation of privilege with no additional execution privileges needed. User interaction is not needed for exploitation.",
+  "affected": [
+   {
+    "package": {
+     "name": "platform/frameworks/base",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "17-qpr2-next:0"
+       },
+       {
+        "fixed": "17-qpr2-next:2026-11-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "17-qpr2-next"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/base/+/23a398d0f7a171f5f97c5f13052f9ee3bcf7c298",
+      "https://android.googlesource.com/platform/frameworks/base/+/643b15430b92b743d69ab9d873dc206c213f3b26"
+     ],
+     "severity": "High",
+     "spl": "2026-11-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-262884935.json"
+    }
+   },
+   {
+    "package": {
+     "name": "platform/frameworks/base",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "15:0"
+       },
+       {
+        "fixed": "15:2026-11-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "15"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/base/+/e5ba9c7afa4ec0cd21bb78bff820ec0489c9d370"
+     ],
+     "severity": "High",
+     "spl": "2026-11-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-262884935.json"
+    }
+   },
+   {
+    "package": {
+     "name": "platform/frameworks/base",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "16:0"
+       },
+       {
+        "fixed": "16:2026-11-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "16"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/base/+/8e15f3d9bd60b25a6ff55689c3f69052a970d75e"
+     ],
+     "severity": "High",
+     "spl": "2026-11-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-262884935.json"
+    }
+   },
+   {
+    "package": {
+     "name": "platform/frameworks/base",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "16-qpr2:0"
+       },
+       {
+        "fixed": "16-qpr2:2026-11-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "16-qpr2"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/base/+/331d75403c4b2046690150e62e11431be3b9497d"
+     ],
+     "severity": "High",
+     "spl": "2026-11-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-262884935.json"
+    }
+   },
+   {
+    "package": {
+     "name": "platform/frameworks/base",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "14:0"
+       },
+       {
+        "fixed": "14:2026-11-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "14"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/base/+/aff0672b0394b5f117f6084901a2f06727c0d32c"
+     ],
+     "severity": "High",
+     "spl": "2026-11-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-262884935.json"
+    }
+   }
+  ],
+  "references": [
+   {
+    "type": "ADVISORY",
+    "url": "https://source.android.com/security/bulletin/2026-11-01"
+   },
+   {
+    "type": "FIX",
+    "url": "https://android.googlesource.com/platform/frameworks/base/+/585e7556fcec4c1cc1e76ad767412c158a64b5df"
+   }
+  ]
+ },
+ {
+  "schema_version": "1.9.2",
+  "id": "ASB-A-349318333",
+  "published": "2026-11-01T00:00:00Z",
+  "modified": "2026-12-04T16:44:25.793120280Z",
+  "aliases": [
+   "A-349318333",
+   "CVE-2026-58836"
+  ],
+  "details": "In handlePackagePostInstall of InstallPackageHelper.java, there is a possible Enhanced Confirmation Mode (ECM) bypass vulnerability that allows a sideloaded application to modify the package source during a self-update due to a logic error in the code. This could lead to local escalation of privilege with User execution privileges needed. User interaction is not needed for exploitation.",
+  "affected": [
+   {
+    "package": {
+     "name": "platform/frameworks/base",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "17-qpr2-next:0"
+       },
+       {
+        "fixed": "17-qpr2-next:2026-11-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "17-qpr2-next"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/base/+/c06b539f3109383224362ce9ab567a4c78c383e1"
+     ],
+     "severity": "High",
+     "spl": "2026-11-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-349318333.json"
+    }
+   },
+   {
+    "package": {
+     "name": "platform/frameworks/base",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "16:0"
+       },
+       {
+        "fixed": "16:2026-11-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "16"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/base/+/30083b50c1f18bf617459e5415da03a29366ea60"
+     ],
+     "severity": "High",
+     "spl": "2026-11-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-349318333.json"
+    }
+   },
+   {
+    "package": {
+     "name": "platform/frameworks/base",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "16-qpr2:0"
+       },
+       {
+        "fixed": "16-qpr2:2026-11-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "16-qpr2"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/base/+/a3a6a181f9a634c937e52ef39c181277a1e0f790"
+     ],
+     "severity": "High",
+     "spl": "2026-11-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-349318333.json"
+    }
+   },
+   {
+    "package": {
+     "name": "platform/frameworks/base",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "17:0"
+       },
+       {
+        "fixed": "17:2026-11-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "17"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/base/+/00822bb857ac91e09b10169a9babc075e94a1d3a"
+     ],
+     "severity": "High",
+     "spl": "2026-11-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-349318333.json"
+    }
+   }
+  ],
+  "references": [
+   {
+    "type": "ADVISORY",
+    "url": "https://source.android.com/security/bulletin/2026-11-01"
+   },
+   {
+    "type": "FIX",
+    "url": "https://android.googlesource.com/platform/frameworks/base/+/9444f519c4e55123c11a7ce92a960bb38486dbab"
+   },
+   {
+    "type": "FIX",
+    "url": "https://android.googlesource.com/platform/frameworks/base/+/ec56593e44df7847b614c1fbdb44feaf2d75623e"
+   }
+  ]
+ },
+ {
+  "schema_version": "1.9.2",
+  "id": "ASB-A-266433089",
+  "published": "2025-12-01T00:00:00Z",
+  "modified": "2026-12-04T16:44:25.793120280Z",
+  "aliases": [
+   "A-266433089",
+   "CVE-2025-48621"
+  ],
+  "details": "In DefaultTransitionHandler.java, there is a possible way to enable a tapjacking attack due to a insecure default. This could lead to local escalation of privilege with no additional execution privileges needed. User interaction is needed for exploitation.",
+  "affected": [
+   {
+    "package": {
+     "name": "platform/frameworks/base",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "16-qpr2-next:0"
+       },
+       {
+        "fixed": "16-qpr2-next:2025-12-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "16-qpr2-next"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/base/+/34f7093f864616059caad72366409ab1b4792675"
+     ],
+     "severity": "High",
+     "spl": "2025-12-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-266433089.json"
+    }
+   },
+   {
+    "package": {
+     "name": "platform/frameworks/native",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "16-qpr2-next:0"
+       },
+       {
+        "fixed": "16-qpr2-next:2025-12-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "16-qpr2-next"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/native/+/626f4201c51f294dbf1dd37034aa8bd2cd549826"
+     ],
+     "severity": "High",
+     "spl": "2025-12-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-266433089.json"
+    }
+   },
+   {
+    "package": {
+     "name": "platform/frameworks/base",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "15:0"
+       },
+       {
+        "fixed": "15:2025-12-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "15"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/base/+/1d37fc960d93d216e151d74662ccc5d53fd68978"
+     ],
+     "severity": "High",
+     "spl": "2025-12-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-266433089.json"
+    }
+   },
+   {
+    "package": {
+     "name": "platform/frameworks/native",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "15:0"
+       },
+       {
+        "fixed": "15:2025-12-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "15"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/native/+/a1c211a49aff429e54e9d0f41649ab18c1b4e22d"
+     ],
+     "severity": "High",
+     "spl": "2025-12-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-266433089.json"
+    }
+   },
+   {
+    "package": {
+     "name": "platform/frameworks/base",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "16:0"
+       },
+       {
+        "fixed": "16:2025-12-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "16"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/base/+/71d67882398e9a28c268e19d5a5d66ff7632c4ed"
+     ],
+     "severity": "High",
+     "spl": "2025-12-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-266433089.json"
+    }
+   },
+   {
+    "package": {
+     "name": "platform/frameworks/native",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "16:0"
+       },
+       {
+        "fixed": "16:2025-12-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "16"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/native/+/61b3b73116cb7fc760683db1d02e6466522aacbf"
+     ],
+     "severity": "High",
+     "spl": "2025-12-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-266433089.json"
+    }
+   },
+   {
+    "package": {
+     "name": "platform/frameworks/base",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "13:0"
+       },
+       {
+        "fixed": "13:2025-12-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "13"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/base/+/1e9412266ede59c046b83ad3a3fbfcaba94a1787"
+     ],
+     "severity": "High",
+     "spl": "2025-12-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-266433089.json"
+    }
+   },
+   {
+    "package": {
+     "name": "platform/frameworks/native",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "13:0"
+       },
+       {
+        "fixed": "13:2025-12-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "13"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/native/+/9f65d0158f853ca4571a7af155969f0081d79a49"
+     ],
+     "severity": "High",
+     "spl": "2025-12-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-266433089.json"
+    }
+   },
+   {
+    "package": {
+     "name": "platform/frameworks/base",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "14:0"
+       },
+       {
+        "fixed": "14:2025-12-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "14"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/base/+/0f849cfc111ebb8324bdf11039b4a5dc998feefa"
+     ],
+     "severity": "High",
+     "spl": "2025-12-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-266433089.json"
+    }
+   },
+   {
+    "package": {
+     "name": "platform/frameworks/native",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "14:0"
+       },
+       {
+        "fixed": "14:2025-12-01"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "14"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/platform/frameworks/native/+/3c01b64e016060ce736a893922aec1f2ebca2995"
+     ],
+     "severity": "High",
+     "spl": "2025-12-01",
+     "types": [
+      "EoP"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-266433089.json"
+    }
+   }
+  ],
+  "references": [
+   {
+    "type": "ADVISORY",
+    "url": "https://source.android.com/security/bulletin/2025-12-01"
+   },
+   {
+    "type": "FIX",
+    "url": "https://android.googlesource.com/platform/frameworks/native/+/cc34c7b416b964c05a42ae3e9c2929b59b92c64f"
+   },
+   {
+    "type": "FIX",
+    "url": "https://android.googlesource.com/platform/frameworks/base/+/6d1697c96c5cae5062f6aea58cf2665b7d646cb8"
+   }
+  ]
+ },
+ {
+  "schema_version": "1.9.2",
+  "id": "ASB-A-468680876",
+  "published": "2026-11-01T00:00:00Z",
+  "modified": "2026-12-04T16:44:25.793120280Z",
+  "aliases": [
+   "A-468680876",
+   "CVE-2026-23184"
+  ],
+  "details": "In binder_transaction of binder.c, there is a possible use-after-free due to a race condition. This could lead to local denial of service with no additional execution privileges needed. User interaction is not needed for exploitation.",
+  "affected": [
+   {
+    "package": {
+     "name": ":linux_kernel:",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": ":0"
+       },
+       {
+        "fixed": ":2026-11-05"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "Kernel"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/kernel/common/+/1c8fffa12a81f62411312825521d63a81d1ca92e"
+     ],
+     "severity": "High",
+     "spl": "2026-11-05",
+     "types": [
+      "DoS"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-468680876.json"
+    }
+   }
+  ],
+  "references": [
+   {
+    "type": "ADVISORY",
+    "url": "https://source.android.com/security/bulletin/2026-11-01"
+   },
+   {
+    "type": "FIX",
+    "url": "https://android.googlesource.com/kernel/common/+/1c8fffa12a81f62411312825521d63a81d1ca92e"
+   }
+  ]
+ },
+ {
+  "schema_version": "1.9.2",
+  "id": "ASB-A-532129432",
+  "published": "2026-11-01T00:00:00Z",
+  "modified": "2026-12-04T16:44:25.793120280Z",
+  "aliases": [
+   "4499506",
+   "A-532129432",
+   "CVE-2026-57554"
+  ],
+  "affected": [
+   {
+    "package": {
+     "name": ":linux_kernel:Qualcomm",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "SoCVersion:0"
+       },
+       {
+        "fixed": "SoCVersion:2026-11-05"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "SoCVersion"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://git.codelinaro.org/clo/la/kernel/msm-5.15/-/commit/099b47ce9f7d0104ef131b1e7b407367c756bf72",
+      "https://git.codelinaro.org/clo/la/kernel/msm-5.10/-/commit/a065d4bacdae2cea6678a7528df8008d16452a63"
+     ],
+     "severity": "High",
+     "spl": "2026-11-05",
+     "types": [
+      "Unknown"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-532129432.json"
+    }
+   },
+   {
+    "package": {
+     "name": "platform/vendor/qcom/opensource/dsp-kernel",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "SoCVersion:0"
+       },
+       {
+        "fixed": "SoCVersion:2026-11-05"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "SoCVersion"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://git.codelinaro.org/clo/la/platform/vendor/qcom/opensource/dsp-kernel/-/commit/f6ddd79f650d61c7406faf52530d1a4716a5613a"
+     ],
+     "severity": "High",
+     "spl": "2026-11-05",
+     "types": [
+      "Unknown"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-532129432.json"
+    }
+   }
+  ],
+  "references": [
+   {
+    "type": "ADVISORY",
+    "url": "https://source.android.com/security/bulletin/2026-11-01"
+   },
+   {
+    "type": "FIX",
+    "url": "https://git.codelinaro.org/clo/la/platform/vendor/qcom/opensource/dsp-kernel/-/commit/f6ddd79f650d61c7406faf52530d1a4716a5613a"
+   },
+   {
+    "type": "FIX",
+    "url": "https://git.codelinaro.org/clo/la/kernel/msm-5.15/-/commit/099b47ce9f7d0104ef131b1e7b407367c756bf72"
+   },
+   {
+    "type": "FIX",
+    "url": "https://git.codelinaro.org/clo/la/kernel/msm-5.10/-/commit/a065d4bacdae2cea6678a7528df8008d16452a63"
+   }
+  ]
+ },
+ {
+  "schema_version": "1.9.2",
+  "id": "ASB-A-512433296",
+  "published": "2026-11-01T00:00:00Z",
+  "modified": "2026-12-04T16:44:25.793120280Z",
+  "aliases": [
+   "A-512433296",
+   "CVE-2026-59048"
+  ],
+  "details": "In rb_cpu_init of trace.c, there is a possible out-of-bounds read due to an incorrect bounds check. This could lead to local information disclosure with no additional execution privileges needed. User interaction is not needed for exploitation.",
+  "affected": [
+   {
+    "package": {
+     "name": ":linux_kernel:",
+     "ecosystem": "Android"
+    },
+    "ranges": [
+     {
+      "type": "ECOSYSTEM",
+      "events": [
+       {
+        "introduced": "Pixel-family specific:0"
+       },
+       {
+        "fixed": "Pixel-family specific:2026-11-05"
+       }
+      ]
+     }
+    ],
+    "versions": [
+     "Pixel-family specific"
+    ],
+    "ecosystem_specific": {
+     "fixes": [
+      "https://android.googlesource.com/kernel/common/+/e46b3a946c957ab463a8abf9333dea702e8a485e",
+      "https://android.googlesource.com/kernel/common/+/5e31aa53a963b254ddac8a88b48e5b64cfc38eea"
+     ],
+     "severity": "Critical",
+     "spl": "2026-11-05",
+     "types": [
+      "ID"
+     ]
+    },
+    "database_specific": {
+     "source": "https://storage.googleapis.com/android-osv/ASB-A-512433296.json"
+    }
+   }
+  ],
+  "references": [
+   {
+    "type": "ADVISORY",
+    "url": "https://source.android.com/security/bulletin/2026-11-01"
+   },
+   {
+    "type": "FIX",
+    "url": "https://android.googlesource.com/kernel/common/+/e46b3a946c957ab463a8abf9333dea702e8a485e"
+   },
+   {
+    "type": "FIX",
+    "url": "https://android.googlesource.com/kernel/common/+/5e31aa53a963b254ddac8a88b48e5b64cfc38eea"
+   }
+  ]
+ }
+]

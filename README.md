@@ -8,7 +8,12 @@ AI-assisted endpoint security platform for Windows 10/11 and Android, with a cen
 |---|---|
 | Architecture and design (Phase 1) | Done: [`docs/architecture/`](docs/architecture/) |
 | Backend foundation (Phase 2): auth, RBAC, device enrolment, security APIs, audit trail, migrations | **Implemented and tested** — [`backend/`](backend/) |
-| Detection engine, Windows agent, Android app, CVE intelligence, ML, portal | Not started. Their directories contain only a README describing the plan. |
+| Scan engine (Phase 3a): signed content, hash signatures, YARA-X, PE heuristics, quarantine, ransomware detector | **Implemented and tested** on Linux and Windows (CI) — [`engines/scan-core/`](engines/scan-core/) |
+| Windows agent (Phase 3b) | **Implemented and tested** (14 tests incl. live backend E2E; CI on Windows) — [`agents/windows/`](agents/windows/) |
+| Windows minifilter driver (Phase 3c) | Source only, **not compiled or signed** — [`agents/windows/driver/`](agents/windows/driver/) |
+| Android (Phase 4) | Shared core **implemented and tested** (32 tests); app builds and passes lint in CI, **not yet run on a device** — [`agents/android/`](agents/android/) |
+| CVE intelligence (Phase 5): NVD, CISA KEV, FIRST EPSS, OSV Android bulletins, matcher, risk scoring, signed content publishing | **Implemented and tested** on real CVE records (16 tests); live feeds checked in CI — [`backend/app/intel/`](backend/app/intel/) |
+| ML, sandbox, dashboards/portal, hardening, packaging (Phases 6-9) | Not started. Their directories contain only a README describing the plan. |
 
 Nothing in this repository fabricates detections or security status. The backend stores only what agents report.
 

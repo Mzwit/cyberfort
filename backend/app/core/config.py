@@ -48,6 +48,15 @@ class Settings(BaseSettings):
     max_events_per_batch: int = 500
     max_inventory_items: int = 5000
 
+    # Vulnerability intelligence (Phase 5)
+    nvd_api_key: str | None = None
+    nvd_initial_backfill_days: int = 120  # first sync window; a full backfill is a separate one-off job
+    osv_android_url: str = "https://osv-vulnerabilities.storage.googleapis.com/Android/all.zip"
+    intel_default_device_criticality: float = Field(default=0.5, ge=0, le=1)
+    # Content-signing public keys "key_id": "hex". The backend only *verifies* packages produced by the
+    # offline signing pipeline (cfscan sign / HSM); it never holds a private key.
+    content_public_keys: dict[str, str] = Field(default_factory=dict)
+
     cors_origins: list[str] = Field(default_factory=list)
     trust_forwarded_for: bool = False
 

@@ -1,8 +1,11 @@
-"""Operational commands: python -m app.cli {retention,verify-audit,create-owner}."""
+"""Operational commands: python -m app.cli
+{retention,verify-audit,create-owner,intel-sync,intel-match,intel-scheduler,content-publish,android-rules}."""
 import argparse
 import getpass
 import json
 import sys
+import time
+from pathlib import Path
 
 from fastapi import HTTPException
 
@@ -22,7 +25,21 @@ def main(argv: list[str] | None = None) -> int:
     co = sub.add_parser("create-owner", help="bootstrap an organisation and owner account")
     co.add_argument("--org", required=True)
     co.add_argument("--email", required=True)
+    isync = sub.add_parser("intel-sync", help="synchronise vulnerability feeds")
+    isync.add_argument("source", choices=["nvd", "kev", "epss", "android", "all"])
+    sub.add_parser("intel-match", help="re-assess all active devices against the CVE database")
+    sched = sub.add_parser("intel-scheduler", help="run feed syncs and matching on a fixed schedule (foreground)")
+    sched.add_argument("--once", action="store_true", help="run every due job once and exit")
+    pub = sub.add_parser("content-publish", help="verify and register a signed content package")
+    pub.add_argument("--file", required=True, type=Path)
+    pub.add_argument("--url", required=True, help="https URL the agents download the package from")
+    pub.add_argument("--platform", choices=["windows", "android"])
+    pub.add_argument("--rollout", type=int, default=0, help="percent of devices (0 = staged only)")
+    ar = sub.add_parser("android-rules", help="write the content for the Android cve_rules package (sign offline)")
+    ar.add_argument("--out", required=True, type=Path)
     args = p.parse_args(argv)
+    if args.cmd == "intel-scheduler":
+        return _scheduler(args.once)
 
     with session_factory()() as db:
         if args.cmd == "retention":
@@ -48,7 +65,56 @@ def main(argv: list[str] | None = None) -> int:
                          target_type="user", target_id=u.id)
             db.commit()
             print(json.dumps({"organisation_id": str(org.id), "user_id": str(u.id)}))
+        elif args.cmd == "intel-sync":
+            from app.intel import sync
+            jobs = {"kev": sync.sync_kev, "nvd": sync.sync_nvd, "epss": sync.sync_epss, "android": sync.sync_android}
+            for name in (["kev", "nvd", "android", "epss"] if args.source == "all" else [args.source]):
+                print(json.dumps({name: jobs[name](db, get_settings())}, default=str))
+        elif args.cmd == "intel-match":
+            from app.intel import sync
+            print(json.dumps(sync.match_all(db, get_settings())))
+        elif args.cmd == "content-publish":
+            from app.intel import content
+            try:
+                pkg = content.verify(args.file.read_bytes(), get_settings().content_public_keys)
+                row = content.register(db, pkg, args.url, args.platform, max(0, min(100, args.rollout)))
+            except content.PackageRejected as e:
+                print(f"rejected: {e}", file=sys.stderr)
+                return 1
+            audit.record(db, action="content.published", actor_type="system", target_type="update_package",
+                         target_id=row.id, details={"component": row.component, "version": row.version,
+                                                    "channel": row.channel, "rollout": row.rollout_percent})
+            db.commit()
+            print(json.dumps({"id": str(row.id), "component": row.component, "version": row.version, "status": row.status}))
+        elif args.cmd == "android-rules":
+            from app.intel import content
+            args.out.write_text(content.android_rules_content(db))
+            print(json.dumps({"written": str(args.out), "bytes": args.out.stat().st_size}))
     return 0
+
+
+# Feed cadence from docs/architecture/06-cve-workflow.md.
+_SCHEDULE = [("kev", 24 * 3600), ("nvd", 2 * 3600), ("android", 24 * 3600), ("epss", 24 * 3600), ("match", 2 * 3600)]
+
+
+def _scheduler(once: bool) -> int:
+    from app.intel import sync
+    last: dict[str, float] = {}
+    jobs = {"kev": sync.sync_kev, "nvd": sync.sync_nvd, "epss": sync.sync_epss, "android": sync.sync_android,
+            "match": sync.match_all}
+    while True:
+        for name, every in _SCHEDULE:
+            if time.monotonic() - last.get(name, -1e12) < every:
+                continue
+            with session_factory()() as db:
+                try:
+                    print(json.dumps({name: jobs[name](db, get_settings())}, default=str), flush=True)
+                except Exception as e:  # noqa: BLE001 - one failing feed must not stop the others
+                    print(json.dumps({name: {"error": str(e)[:500]}}), flush=True)
+            last[name] = time.monotonic()
+        if once:
+            return 0
+        time.sleep(60)
 
 
 if __name__ == "__main__":
