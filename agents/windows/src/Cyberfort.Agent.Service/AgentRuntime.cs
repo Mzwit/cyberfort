@@ -18,7 +18,8 @@ public sealed class AgentRuntime : IDisposable
     public ScanEngine Engine { get; }
     public QuarantineVault Vault { get; }
     public ScanService Scanner { get; }
-    public BackendClient? Backend { get; }
+    public BackendClient? Backend { get; private set; }
+    private CngDeviceKey? _deviceKey;
     public DateTimeOffset InstalledAt { get; }
     private readonly ProtectedSecretFile _credentialFile;
     private readonly HttpClient? _http;
@@ -70,7 +71,8 @@ public sealed class AgentRuntime : IDisposable
             if (uri.Scheme != Uri.UriSchemeHttps && !Options.AllowInsecureHttp)
                 throw new InvalidOperationException("BackendUrl must use HTTPS.");
             _http = new HttpClient { BaseAddress = uri, Timeout = TimeSpan.FromSeconds(30) };
-            Backend = new BackendClient(_http, Credentials);
+            _deviceKey = CngDeviceKey.Open();
+            Backend = new BackendClient(_http, Credentials, _deviceKey);
         }
     }
 
@@ -81,6 +83,30 @@ public sealed class AgentRuntime : IDisposable
     }
 
     public void SaveCredentials(DeviceCredentials c) => _credentialFile.Write(JsonSerializer.SerializeToUtf8Bytes(c, Json.Options));
+
+    /// <summary>Key registered at enrolment (TPM when available, else non-exportable software CNG key).</summary>
+    public CngDeviceKey EnrolmentKey() => _deviceKey ??= CngDeviceKey.OpenOrCreate();
+
+    public void MarkKeyBound() => Store.SetSetting("key_bound", "1");
+
+    /// <summary>
+    /// Devices enrolled before key binding: register the CNG key once, then sign every token request.
+    /// A 409 means the server already holds a key for this device (nothing more the agent can do).
+    /// </summary>
+    public async Task EnsureKeyBoundAsync(CancellationToken ct)
+    {
+        if (Backend is null || _http is null || Store.GetSetting("key_bound") == "1") return;
+        var key = EnrolmentKey();
+        try
+        {
+            await Backend.BindKeyAsync(key, ct);
+        }
+        catch (BackendException e) when (e.Status == System.Net.HttpStatusCode.Conflict) { }
+        MarkKeyBound();
+        var old = Backend;
+        Backend = new BackendClient(_http, Credentials, key);
+        old.Dispose();
+    }
 
     public static string EventJson(string type, string severity, string summary) =>
         JsonSerializer.Serialize(new
@@ -98,6 +124,7 @@ public sealed class AgentRuntime : IDisposable
     public void Dispose()
     {
         Backend?.Dispose();
+        _deviceKey?.Dispose();
         _http?.Dispose();
         Engine.Dispose();
         Store.Dispose();

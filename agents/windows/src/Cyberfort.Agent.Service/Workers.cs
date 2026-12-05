@@ -35,6 +35,7 @@ public sealed class SyncWorker(AgentRuntime rt, ILogger<SyncWorker> log) : Backg
                 {
                     if (now >= nextHeartbeat)
                     {
+                        await rt.EnsureKeyBoundAsync(ct);
                         await HeartbeatAsync(ct);
                         nextHeartbeat = now.AddSeconds(rt.Options.HeartbeatSeconds);
                     }

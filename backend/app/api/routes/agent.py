@@ -1,4 +1,5 @@
 """Endpoints called by CYBERFORT agents (Windows service / Android app) using device credentials."""
+import time
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -22,6 +23,8 @@ from app.models import (
     SecurityEvent,
 )
 from app.schemas.common import (
+    DeviceBindKeyRequest,
+    DeviceBindKeyResponse,
     DeviceEnrollRequest,
     DeviceEnrollResponse,
     DeviceTokenRequest,
@@ -30,6 +33,9 @@ from app.schemas.common import (
     HeartbeatRequest,
     HeartbeatResponse,
     IngestResult,
+    IntegrityChallengeOut,
+    IntegrityVerdictIn,
+    IntegrityVerdictOut,
     InventoryResult,
     InventoryUpload,
     NetworkEventBatch,
@@ -37,7 +43,7 @@ from app.schemas.common import (
     ScanReport,
     ScanSessionOut,
 )
-from app.services import audit
+from app.services import audit, device_binding
 from app.services.auth import credential_epoch
 from app.services.inventory import replace_snapshot
 
@@ -69,6 +75,16 @@ def enroll(body: DeviceEnrollRequest, db: DB, request: Request):
                          details={"reason": "token_unusable"})
             db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Enrolment token is invalid, expired or used up")
+    settings = get_settings()
+    binding_key = None
+    if body.device_public_key is not None:
+        try:
+            binding_key = device_binding.normalise_public_key(body.device_public_key)
+        except device_binding.BindingError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"device_public_key rejected: {exc.reason}") from exc
+    elif settings.device_binding_required:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "This deployment requires a device-bound key (device_public_key)")
     platform = db.execute(select(DevicePlatform).where(DevicePlatform.code == body.platform)).scalar_one()
     secret = new_secret()
     device = Device(
@@ -76,14 +92,15 @@ def enroll(body: DeviceEnrollRequest, db: DB, request: Request):
         hostname=body.hostname, os_name=body.os_name, os_version=body.os_version, os_build=body.os_build,
         architecture=body.architecture, agent_version=body.agent_version,
         hardware_fingerprint=body.hardware_fingerprint, credential_hash=hash_secret(secret), status="active",
-        last_seen_at=now, last_ip=ip,
+        last_seen_at=now, last_ip=ip, binding_public_key=binding_key,
     )
     db.add(device)
     tok.use_count += 1
     db.flush()
     audit.record(db, action="device.enroll", actor_type="device", actor_id=device.id,
                  organisation_id=device.organisation_id, target_type="device", target_id=device.id, ip=ip,
-                 details={"platform": body.platform, "hostname": body.hostname, "enrollment_token_id": str(tok.id)})
+                 details={"platform": body.platform, "hostname": body.hostname, "enrollment_token_id": str(tok.id),
+                          "key_bound": binding_key is not None})
     db.commit()
     return DeviceEnrollResponse(device_id=device.id, device_secret=secret, organisation_id=device.organisation_id)
 
@@ -100,7 +117,53 @@ def device_token(body: DeviceTokenRequest, db: DB, request: Request):
                          details={"reason": "bad_secret" if device.status == "active" else device.status})
             db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid device credentials")
+    if device.binding_public_key is None and get_settings().device_binding_required:
+        _token_failure(db, device, request, "key_binding_required")
+    if device.binding_public_key is not None:
+        if body.proof is None:
+            _token_failure(db, device, request, "proof_missing")
+        try:
+            _check_proof(device, device.binding_public_key, body.proof)
+        except device_binding.BindingError as exc:
+            _token_failure(db, device, request, exc.reason)
+        db.commit()
     return _device_token(device)
+
+
+def _check_proof(device: Device, spki_b64: str, proof) -> None:
+    device_binding.verify_proof(
+        spki_b64=spki_b64, device_id=str(device.id), timestamp_ms=proof.timestamp_ms,
+        signature_b64=proof.signature, now_ms=int(time.time() * 1000), last_ms=device.binding_last_proof_ms,
+        max_skew_s=get_settings().device_proof_max_skew_seconds,
+    )
+    device.binding_last_proof_ms = proof.timestamp_ms
+
+
+def _token_failure(db, device: Device, request: Request, reason: str):
+    audit.record(db, action="device.token", actor_type="device", actor_id=device.id,
+                 organisation_id=device.organisation_id, outcome="failure", ip=client_ip(request),
+                 details={"reason": reason})
+    db.commit()
+    raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid device credentials")
+
+
+@router.post("/bind-key", response_model=DeviceBindKeyResponse)
+def bind_key(body: DeviceBindKeyRequest, device: CurrentDevice, db: DB, request: Request):
+    """Bind an existing (unbound) device to a hardware key. A bound key cannot be replaced by the agent;
+    an administrator revokes the device and it re-enrols."""
+    if device.binding_public_key is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Device already has a bound key")
+    try:
+        key = device_binding.normalise_public_key(body.device_public_key)
+        _check_proof(device, key, body.proof)
+    except device_binding.BindingError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Key binding rejected: {exc.reason}") from exc
+    device.binding_public_key = key
+    audit.record(db, action="device.bind_key", actor_type="device", actor_id=device.id,
+                 organisation_id=device.organisation_id, target_type="device", target_id=device.id,
+                 ip=client_ip(request))
+    db.commit()
+    return DeviceBindKeyResponse(bound=True)
 
 
 @router.post("/rotate-credential", response_model=DeviceEnrollResponse)
@@ -134,7 +197,13 @@ def heartbeat(body: HeartbeatRequest, device: CurrentDevice, db: DB, request: Re
     if body.os_build:
         device.os_build = body.os_build
     if body.protection is not None:
-        device.security_state = body.protection.model_dump(mode="json", exclude_none=True)
+        state = body.protection.model_dump(mode="json", exclude_none=True)
+        verified = (device.security_state or {}).get("play_integrity")
+        if verified:
+            # A server-verified Play Integrity verdict outranks what the agent says about itself.
+            state["play_integrity"] = verified
+            state["device_integrity"] = verified["device_integrity"]
+        device.security_state = state
     policy = _effective_policy(db, device)
     db.commit()
     return HeartbeatResponse(server_time=datetime.now(UTC), policy_id=policy.id if policy else None,
@@ -230,3 +299,89 @@ def report_scan(body: ScanReport, device: CurrentDevice, db: DB):
                 ))
     db.commit()
     return session
+
+
+# ---------------- Play Integrity (Android) ----------------
+_MAX_OPEN_CHALLENGES = 5
+
+
+@router.post("/integrity/challenge", response_model=IntegrityChallengeOut, status_code=201)
+def integrity_challenge(device: CurrentDevice, db: DB):
+    from datetime import timedelta
+
+    from sqlalchemy import delete, func
+
+    from app.models import IntegrityChallenge
+    from app.services import play_integrity
+
+    s = get_settings()
+    if device.platform.code != "android":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Play Integrity applies to Android devices only")
+    try:
+        play_integrity.client(s)
+    except play_integrity.IntegrityNotConfigured as e:
+        raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, str(e)) from None
+    now = datetime.now(UTC)
+    db.execute(delete(IntegrityChallenge).where(IntegrityChallenge.device_id == device.id,
+                                                IntegrityChallenge.expires_at < now))
+    open_ = db.scalar(select(func.count()).select_from(IntegrityChallenge).where(
+        IntegrityChallenge.device_id == device.id, IntegrityChallenge.used_at.is_(None)))
+    if open_ >= _MAX_OPEN_CHALLENGES:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many open integrity challenges")
+    nonce = new_secret(32)  # URL-safe base64, as the Play Integrity API expects
+    expires = now + timedelta(seconds=s.play_integrity_max_age_seconds)
+    db.add(IntegrityChallenge(device_id=device.id, nonce_hash=hash_secret(nonce), expires_at=expires))
+    db.commit()
+    return IntegrityChallengeOut(nonce=nonce, expires_at=expires)
+
+
+@router.post("/integrity/verdict", response_model=IntegrityVerdictOut)
+def integrity_verdict(body: IntegrityVerdictIn, device: CurrentDevice, db: DB, request: Request):
+    from app.models import IntegrityChallenge
+    from app.services import play_integrity
+
+    s = get_settings()
+    try:
+        g = play_integrity.client(s)
+    except play_integrity.IntegrityNotConfigured as e:
+        raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, str(e)) from None
+    ip = client_ip(request)
+
+    def reject(reason: str):
+        audit.record(db, action="device.integrity_rejected", actor_type="device", actor_id=device.id,
+                     organisation_id=device.organisation_id, target_type="device", target_id=device.id,
+                     outcome="failure", ip=ip, details={"reason": reason})
+        db.commit()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Integrity verdict rejected: {reason}")
+
+    try:
+        payload = g.decode(s.play_integrity_package_name, body.integrity_token)
+    except play_integrity.IntegrityRejected as e:
+        reject(str(e))
+    nonce = (payload.get("requestDetails") or {}).get("nonce", "")
+    ch = db.scalar(select(IntegrityChallenge).where(IntegrityChallenge.nonce_hash == hash_secret(nonce))
+                   .with_for_update())
+    now = datetime.now(UTC)
+    if ch is None or ch.device_id != device.id:
+        reject("unknown challenge")
+    if ch.used_at is not None:
+        reject("challenge already used")
+    if ch.expires_at <= now:
+        reject("challenge expired")
+    ch.used_at = now
+    try:
+        v = play_integrity.evaluate(payload, nonce=nonce, package=s.play_integrity_package_name,
+                                    cert_digests=s.play_integrity_cert_digests,
+                                    max_age_s=s.play_integrity_max_age_seconds, now=now)
+    except play_integrity.IntegrityRejected as e:
+        reject(str(e))
+    state = dict(device.security_state or {})
+    state["play_integrity"] = v.as_state()
+    state["device_integrity"] = v.device_integrity
+    device.security_state = state
+    audit.record(db, action="device.integrity_verified", actor_type="device", actor_id=device.id,
+                 organisation_id=device.organisation_id, target_type="device", target_id=device.id, ip=ip,
+                 details={"device_integrity": v.device_integrity, "labels": v.device_labels, "app": v.app_verdict})
+    db.commit()
+    return IntegrityVerdictOut(device_integrity=v.device_integrity, device_labels=v.device_labels,
+                               app_verdict=v.app_verdict, licensing=v.licensing)

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import io.cyberfort.android.BuildConfig
 import io.cyberfort.android.data.AppDatabase
 import io.cyberfort.android.data.ContentStore
+import io.cyberfort.android.data.KeystoreDeviceKey
 import io.cyberfort.android.data.SecureStore
 import io.cyberfort.android.posture.Collectors
 import io.cyberfort.android.scan.AppScanner
@@ -75,12 +76,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _message.value = withContext(Dispatchers.IO) {
             runCatching {
                 val store = SecureStore(ctx)
-                val client = BackendClient(url.trim(), { store.credentials() })
+                val key = KeystoreDeviceKey.getOrCreate(ctx)
+                val client = BackendClient(url.trim(), { store.credentials() }, signer = key)
                 val creds = client.enroll(EnrollRequest(
                     enrollmentToken = token.trim(), hostname = "${Build.MANUFACTURER} ${Build.MODEL}".take(255),
                     osVersion = Build.VERSION.RELEASE, osBuild = Build.ID, architecture = Build.SUPPORTED_ABIS.firstOrNull(),
-                    agentVersion = BuildConfig.VERSION_NAME))
+                    agentVersion = BuildConfig.VERSION_NAME, devicePublicKey = key.publicKeySpki()))
                 store.saveCredentials(creds, url.trim())
+                store.setKeyBound()
                 _enrolled.value = true
                 "Enrolled. Device ID ${creds.deviceId.take(8)}…"
             }.getOrElse { "Enrollment failed: ${it.message}" }

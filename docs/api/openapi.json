@@ -773,6 +773,40 @@
         "title": "DashboardSummary",
         "type": "object"
       },
+      "DeviceBindKeyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "device_public_key": {
+            "maxLength": 400,
+            "minLength": 40,
+            "title": "Device Public Key",
+            "type": "string"
+          },
+          "proof": {
+            "$ref": "#/components/schemas/DeviceProof",
+            "description": "Signature by the new key, proving possession."
+          }
+        },
+        "required": [
+          "device_public_key",
+          "proof"
+        ],
+        "title": "DeviceBindKeyRequest",
+        "type": "object"
+      },
+      "DeviceBindKeyResponse": {
+        "properties": {
+          "bound": {
+            "title": "Bound",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "bound"
+        ],
+        "title": "DeviceBindKeyResponse",
+        "type": "object"
+      },
       "DeviceEnrollRequest": {
         "additionalProperties": false,
         "properties": {
@@ -793,6 +827,19 @@
               }
             ],
             "title": "Architecture"
+          },
+          "device_public_key": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 SubjectPublicKeyInfo of a device-held EC P-256 key; binds token requests to it.",
+            "title": "Device Public Key"
           },
           "enrollment_token": {
             "maxLength": 200,
@@ -930,6 +977,11 @@
             "title": "Id",
             "type": "string"
           },
+          "key_bound": {
+            "default": false,
+            "title": "Key Bound",
+            "type": "boolean"
+          },
           "last_seen_at": {
             "anyOf": [
               {
@@ -1032,6 +1084,29 @@
         "title": "DeviceOut",
         "type": "object"
       },
+      "DeviceProof": {
+        "additionalProperties": false,
+        "properties": {
+          "signature": {
+            "description": "Base64 DER ECDSA-SHA256 signature",
+            "maxLength": 200,
+            "minLength": 8,
+            "title": "Signature",
+            "type": "string"
+          },
+          "timestamp_ms": {
+            "minimum": 0.0,
+            "title": "Timestamp Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "timestamp_ms",
+          "signature"
+        ],
+        "title": "DeviceProof",
+        "type": "object"
+      },
       "DeviceTokenRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1045,6 +1120,17 @@
             "minLength": 20,
             "title": "Device Secret",
             "type": "string"
+          },
+          "proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeviceProof"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required once the device has a bound key."
           }
         },
         "required": [
@@ -1508,6 +1594,86 @@
           "duplicates"
         ],
         "title": "IngestResult",
+        "type": "object"
+      },
+      "IntegrityChallengeOut": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "nonce": {
+            "title": "Nonce",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nonce",
+          "expires_at"
+        ],
+        "title": "IntegrityChallengeOut",
+        "type": "object"
+      },
+      "IntegrityVerdictIn": {
+        "additionalProperties": false,
+        "properties": {
+          "integrity_token": {
+            "maxLength": 20000,
+            "minLength": 20,
+            "title": "Integrity Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "integrity_token"
+        ],
+        "title": "IntegrityVerdictIn",
+        "type": "object"
+      },
+      "IntegrityVerdictOut": {
+        "properties": {
+          "app_verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Verdict"
+          },
+          "device_integrity": {
+            "title": "Device Integrity",
+            "type": "string"
+          },
+          "device_labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Device Labels",
+            "type": "array"
+          },
+          "licensing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licensing"
+          }
+        },
+        "required": [
+          "device_integrity",
+          "device_labels",
+          "app_verdict",
+          "licensing"
+        ],
+        "title": "IntegrityVerdictOut",
         "type": "object"
       },
       "IntelSourceOut": {
@@ -3691,6 +3857,53 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/agent/bind-key": {
+      "post": {
+        "description": "Bind an existing (unbound) device to a hardware key. A bound key cannot be replaced by the agent;\nan administrator revokes the device and it re-enrols.",
+        "operationId": "bind_key_api_v1_agent_bind_key_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceBindKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceBindKeyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Bind Key",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
     "/api/v1/agent/content": {
       "get": {
         "description": "Latest released signed package per component for this device's platform and rollout bucket.\nAgents download the artifact, verify signature/version locally, and only then install it.",
@@ -3878,6 +4091,78 @@
           }
         ],
         "summary": "Heartbeat",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/v1/agent/integrity/challenge": {
+      "post": {
+        "operationId": "integrity_challenge_api_v1_agent_integrity_challenge_post",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrityChallengeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Integrity Challenge",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/v1/agent/integrity/verdict": {
+      "post": {
+        "operationId": "integrity_verdict_api_v1_agent_integrity_verdict_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrityVerdictIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrityVerdictOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Integrity Verdict",
         "tags": [
           "agent"
         ]

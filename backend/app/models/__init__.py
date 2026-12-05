@@ -11,6 +11,7 @@ from app.models.identity import Organisation, RefreshToken, User
 from app.models.security import (
     AuditLog,
     DetectedThreat,
+    IntegrityChallenge,
     MalwareSignature,
     NetworkEvent,
     Notification,
@@ -36,6 +37,7 @@ from app.models.vulnerability import (
 __all__ = [
     "AiModel",
     "AuditLog",
+    "IntegrityChallenge",
     "Base",
     "CveAffectedProduct",
     "CvePatch",

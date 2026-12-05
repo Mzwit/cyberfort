@@ -17,6 +17,7 @@ import io.cyberfort.android.data.SecureStore
 import io.cyberfort.android.net.DnsFilterVpnService
 import io.cyberfort.android.posture.Collectors
 import io.cyberfort.android.scan.AppScanner
+import io.cyberfort.android.data.KeystoreDeviceKey
 import io.cyberfort.core.backend.BackendClient
 import io.cyberfort.core.backend.BackendException
 import io.cyberfort.core.backend.HeartbeatRequest
@@ -28,15 +29,29 @@ object Backend {
     fun client(context: Context): BackendClient? {
         val store = SecureStore(context)
         val url = store.backendUrl() ?: BuildConfig.DEFAULT_BACKEND.ifEmpty { return null }
-        return BackendClient(url, { store.credentials() })
+        // Devices enrolled before key binding have no key yet; they keep working until bindKey() runs.
+        return BackendClient(url, { store.credentials() }, signer = KeystoreDeviceKey.existing())
     }
 }
 
 /** Heartbeat + outbox upload with exponential backoff. Permanent 4xx failures are dropped and logged. */
 class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        val client = Backend.client(applicationContext) ?: return Result.success() // not enrolled: nothing to do
-        if (SecureStore(applicationContext).credentials() == null) return Result.success()
+        var client = Backend.client(applicationContext) ?: return Result.success() // not enrolled: nothing to do
+        val store = SecureStore(applicationContext)
+        if (store.credentials() == null) return Result.success()
+        if (!store.keyBound()) {
+            // Enrolled before key binding existed: register a Keystore key once, then sign token requests.
+            try {
+                client.bindKey(KeystoreDeviceKey.getOrCreate(applicationContext))
+                store.setKeyBound()
+                client = Backend.client(applicationContext) ?: return Result.success()
+            } catch (e: BackendException) {
+                if (e.status == 409) store.setKeyBound() else if (!e.permanent) return Result.retry()
+            } catch (_: java.io.IOException) {
+                return Result.retry()
+            }
+        }
         val posture = Collectors.devicePosture(applicationContext)
         try {
             client.heartbeat(HeartbeatRequest(

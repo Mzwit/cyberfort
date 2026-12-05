@@ -21,7 +21,7 @@ class SecureStore(context: Context) {
 
     fun saveCredentials(c: DeviceCredentials, backendUrl: String) {
         val json = BackendClient.JSON_CODEC.encodeToString(DeviceCredentials.serializer(), c)
-        prefs.edit().putString(KEY_CREDS, encrypt(json.toByteArray())).putString(KEY_URL, backendUrl).apply()
+        prefs.edit().putString(KEY_CREDS, encrypt(json.toByteArray())).putString(KEY_URL, backendUrl).remove(KEY_BOUND).apply()
     }
 
     fun credentials(): DeviceCredentials? = prefs.getString(KEY_CREDS, null)?.let {
@@ -29,6 +29,10 @@ class SecureStore(context: Context) {
     }
 
     fun backendUrl(): String? = prefs.getString(KEY_URL, null)
+
+    /** True once the backend has the Keystore public key for this enrolment. */
+    fun keyBound(): Boolean = prefs.getBoolean(KEY_BOUND, false)
+    fun setKeyBound() = prefs.edit().putBoolean(KEY_BOUND, true).apply()
 
     fun clear() = prefs.edit().clear().apply()
 
@@ -59,5 +63,6 @@ class SecureStore(context: Context) {
         const val ALIAS = "cyberfort-device-credentials"
         const val KEY_CREDS = "creds"
         const val KEY_URL = "backend_url"
+        const val KEY_BOUND = "key_bound"
     }
 }

@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -110,6 +111,10 @@ class Device(Base):
     architecture: Mapped[str | None] = mapped_column(String(20))
     agent_version: Mapped[str] = mapped_column(String(40), nullable=False)
     hardware_fingerprint: Mapped[str | None] = mapped_column(String(64))  # SHA-256 computed on device
+    # Base64 SubjectPublicKeyInfo (EC P-256) of a non-exportable key held on the device; when set, the
+    # device secret alone no longer yields a token.
+    binding_public_key: Mapped[str | None] = mapped_column(Text)
+    binding_last_proof_ms: Mapped[int | None] = mapped_column(BigInteger)
     credential_hash: Mapped[str] = mapped_column(String(64), nullable=False)  # SHA-256 of 256-bit secret
     credential_rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
@@ -120,6 +125,10 @@ class Device(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     platform: Mapped[DevicePlatform] = relationship(lazy="joined")
+
+    @property
+    def key_bound(self) -> bool:
+        return self.binding_public_key is not None
 
 
 class InstalledSoftware(Base):

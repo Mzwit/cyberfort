@@ -58,6 +58,17 @@ class Settings(BaseSettings):
     # Content-signing public keys "key_id": "hex". The backend only *verifies* packages produced by the
     # offline signing pipeline (cfscan sign / HSM); it never holds a private key.
     content_public_keys: dict[str, str] = Field(default_factory=dict)
+    # Play Integrity (Android). Verification is disabled unless the package name and a Google service
+    # account with access to the Play Integrity API are configured.
+    play_integrity_package_name: str | None = None
+    play_integrity_service_account_file: str | None = None
+    # Base64url SHA-256 digests of the release signing certificate(s); empty = do not pin.
+    play_integrity_cert_digests: list[str] = Field(default_factory=list)
+    play_integrity_max_age_seconds: int = 600
+    # Device key binding: when true, enrolment must include a P-256 public key and every device token
+    # request must carry a signature from the matching private key (Android Keystore / Windows CNG).
+    device_binding_required: bool = False
+    device_proof_max_skew_seconds: int = 300
 
     cors_origins: list[str] = Field(default_factory=list)
     trust_forwarded_for: bool = False

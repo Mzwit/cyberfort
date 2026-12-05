@@ -4,6 +4,27 @@
  */
 
 export interface paths {
+    "/api/v1/agent/bind-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bind Key
+         * @description Bind an existing (unbound) device to a hardware key. A bound key cannot be replaced by the agent;
+         *     an administrator revokes the device and it re-enrols.
+         */
+        post: operations["bind_key_api_v1_agent_bind_key_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/content": {
         parameters: {
             query?: never;
@@ -73,6 +94,40 @@ export interface paths {
         put?: never;
         /** Heartbeat */
         post: operations["heartbeat_api_v1_agent_heartbeat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/integrity/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Integrity Challenge */
+        post: operations["integrity_challenge_api_v1_agent_integrity_challenge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/integrity/verdict": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Integrity Verdict */
+        post: operations["integrity_verdict_api_v1_agent_integrity_verdict_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1033,12 +1088,29 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** DeviceBindKeyRequest */
+        DeviceBindKeyRequest: {
+            /** Device Public Key */
+            device_public_key: string;
+            /** @description Signature by the new key, proving possession. */
+            proof: components["schemas"]["DeviceProof"];
+        };
+        /** DeviceBindKeyResponse */
+        DeviceBindKeyResponse: {
+            /** Bound */
+            bound: boolean;
+        };
         /** DeviceEnrollRequest */
         DeviceEnrollRequest: {
             /** Agent Version */
             agent_version: string;
             /** Architecture */
             architecture?: string | null;
+            /**
+             * Device Public Key
+             * @description Base64 SubjectPublicKeyInfo of a device-held EC P-256 key; binds token requests to it.
+             */
+            device_public_key?: string | null;
             /** Enrollment Token */
             enrollment_token: string;
             /** Hardware Fingerprint */
@@ -1095,6 +1167,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Key Bound
+             * @default false
+             */
+            key_bound: boolean;
             /** Last Seen At */
             last_seen_at: string | null;
             /**
@@ -1121,6 +1198,16 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** DeviceProof */
+        DeviceProof: {
+            /**
+             * Signature
+             * @description Base64 DER ECDSA-SHA256 signature
+             */
+            signature: string;
+            /** Timestamp Ms */
+            timestamp_ms: number;
+        };
         /** DeviceTokenRequest */
         DeviceTokenRequest: {
             /**
@@ -1130,6 +1217,8 @@ export interface components {
             device_id: string;
             /** Device Secret */
             device_secret: string;
+            /** @description Required once the device has a bound key. */
+            proof?: components["schemas"]["DeviceProof"] | null;
         };
         /** DeviceTokenResponse */
         DeviceTokenResponse: {
@@ -1290,6 +1379,32 @@ export interface components {
             accepted: number;
             /** Duplicates */
             duplicates: number;
+        };
+        /** IntegrityChallengeOut */
+        IntegrityChallengeOut: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Nonce */
+            nonce: string;
+        };
+        /** IntegrityVerdictIn */
+        IntegrityVerdictIn: {
+            /** Integrity Token */
+            integrity_token: string;
+        };
+        /** IntegrityVerdictOut */
+        IntegrityVerdictOut: {
+            /** App Verdict */
+            app_verdict: string | null;
+            /** Device Integrity */
+            device_integrity: string;
+            /** Device Labels */
+            device_labels: string[];
+            /** Licensing */
+            licensing: string | null;
         };
         /** IntelSourceOut */
         IntelSourceOut: {
@@ -2042,6 +2157,39 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    bind_key_api_v1_agent_bind_key_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceBindKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceBindKeyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     agent_content_api_v1_agent_content_get: {
         parameters: {
             query?: {
@@ -2159,6 +2307,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HeartbeatResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    integrity_challenge_api_v1_agent_integrity_challenge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrityChallengeOut"];
+                };
+            };
+        };
+    };
+    integrity_verdict_api_v1_agent_integrity_verdict_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrityVerdictIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrityVerdictOut"];
                 };
             };
             /** @description Validation Error */

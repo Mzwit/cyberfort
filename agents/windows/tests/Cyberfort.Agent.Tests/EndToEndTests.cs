@@ -23,9 +23,14 @@ public class EndToEndTests
         using var tmp = new TempDir();
         using var http = new HttpClient { BaseAddress = new Uri(api) };
         DeviceCredentials? creds = null;
-        using var client = new BackendClient(http, () => creds);
-        creds = await client.EnrollAsync(new EnrollRequest(token, "windows", "E2E-HOST", "Windows 11 Pro", "10.0.26200", "26200.1", "x64", "0.1.0"));
+        using var key = new Cyberfort.Agent.Core.Security.SoftwareDeviceKey();
+        using var client = new BackendClient(http, () => creds, key);
+        creds = await client.EnrollAsync(new EnrollRequest(token, "windows", "E2E-HOST", "Windows 11 Pro", "10.0.26200", "26200.1", "x64", "0.1.0",
+            DevicePublicKey: key.PublicKeySpki()));
         Assert.NotEqual(Guid.Empty, creds.DeviceId);
+        // Key-bound device: the secret alone must not yield a token.
+        using (var unsigned = new BackendClient(http, () => creds))
+            await Assert.ThrowsAsync<BackendException>(() => unsigned.HeartbeatAsync(new { agent_version = "0.1.0" }));
 
         var hb = await client.HeartbeatAsync(new { agent_version = "0.1.0", protection = new { realtime_protection = true } });
         Assert.True(hb.ServerTime > DateTimeOffset.UtcNow.AddMinutes(-5));

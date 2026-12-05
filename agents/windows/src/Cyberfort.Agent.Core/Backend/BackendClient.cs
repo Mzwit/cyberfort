@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cyberfort.Agent.Core.Native;
+using Cyberfort.Agent.Core.Security;
 
 namespace Cyberfort.Agent.Core.Backend;
 
@@ -12,7 +13,8 @@ public sealed record DeviceCredentials(Guid DeviceId, string DeviceSecret, Guid 
 
 public sealed record EnrollRequest(
     string EnrollmentToken, string Platform, string Hostname, string OsName, string OsVersion,
-    string? OsBuild, string? Architecture, string AgentVersion, string? HardwareFingerprint = null);
+    string? OsBuild, string? Architecture, string AgentVersion, string? HardwareFingerprint = null,
+    string? DevicePublicKey = null);
 
 public sealed record HeartbeatResponse(DateTimeOffset ServerTime, Guid? PolicyId, int? PolicyVersion);
 
@@ -34,12 +36,15 @@ public sealed class BackendClient : IDisposable
     private string? _token;
     private DateTimeOffset _tokenExpiry;
     private readonly SemaphoreSlim _tokenLock = new(1, 1);
+    private readonly IDeviceKeySigner? _signer;
 
-    public BackendClient(HttpClient http, Func<DeviceCredentials?> credentials)
+    /// <param name="signer">Device-bound key; when present every token request carries a signed proof.</param>
+    public BackendClient(HttpClient http, Func<DeviceCredentials?> credentials, IDeviceKeySigner? signer = null)
     {
         if (http.BaseAddress is null) throw new ArgumentException("HttpClient.BaseAddress must be set");
         _http = http;
         _credentials = credentials;
+        _signer = signer;
     }
 
     private static StringContent JsonBody(object body) =>
@@ -66,7 +71,11 @@ public sealed class BackendClient : IDisposable
             if (!force && _token is not null && DateTimeOffset.UtcNow < _tokenExpiry) return _token;
             var c = _credentials() ?? throw new InvalidOperationException("device is not enrolled");
             using var r = await _http.PostAsync("api/v1/agent/token",
-                JsonBody(new { device_id = c.DeviceId, device_secret = c.DeviceSecret }), ct);
+                JsonBody(new
+                {
+                    device_id = c.DeviceId, device_secret = c.DeviceSecret,
+                    proof = _signer is null ? null : DeviceProofs.Next(_signer, c.DeviceId),
+                }), ct);
             if (!r.IsSuccessStatusCode) throw await Fail(r, ct);
             var body = (await r.Content.ReadFromJsonAsync<JsonObject>(ct))!;
             _token = body["access_token"]!.GetValue<string>();
@@ -74,6 +83,15 @@ public sealed class BackendClient : IDisposable
             return _token;
         }
         finally { _tokenLock.Release(); }
+    }
+
+    /// <summary>Binds an already-enrolled device to <paramref name="key"/> (one-time; the server refuses a second key).</summary>
+    public async Task BindKeyAsync(IDeviceKeySigner key, CancellationToken ct = default)
+    {
+        var c = _credentials() ?? throw new InvalidOperationException("device is not enrolled");
+        await TokenAsync(ct); // a signed token request must precede the bind proof (timestamps strictly increase)
+        await SendAsync(HttpMethod.Post, "api/v1/agent/bind-key",
+            JsonSerializer.Serialize(new { device_public_key = key.PublicKeySpki(), proof = DeviceProofs.Next(key, c.DeviceId) }, Json.Options), ct);
     }
 
     /// <summary>Sends an authenticated request, refreshing the device token once on 401.</summary>

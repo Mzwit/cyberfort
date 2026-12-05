@@ -34,9 +34,11 @@ switch (args)
         var os = Cyberfort.Agent.Core.Status.OsInfo.Read();
         var creds = await rt.Backend.EnrollAsync(new EnrollRequest(token, "windows", Environment.MachineName, os.Name,
             os.Version, os.DisplayVersion, System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant(),
-            typeof(AgentOptions).Assembly.GetName().Version?.ToString() ?? "0.0.0"));
+            typeof(AgentOptions).Assembly.GetName().Version?.ToString() ?? "0.0.0",
+            DevicePublicKey: rt.EnrolmentKey().PublicKeySpki()));
         rt.SaveCredentials(creds);
-        Console.WriteLine($"Enrolled as device {creds.DeviceId}");
+        rt.MarkKeyBound();
+        Console.WriteLine($"Enrolled as device {creds.DeviceId} (key: {(rt.EnrolmentKey().HardwareBacked ? "TPM" : "software CNG, no TPM available")})");
         return 0;
     case ["scan", var path]:
         var outcome = rt.Scanner.Scan(ScanType.Custom, [path]);

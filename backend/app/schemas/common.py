@@ -139,6 +139,9 @@ class DeviceEnrollRequest(Strict):
     architecture: str | None = Field(default=None, max_length=20)
     agent_version: str = Field(min_length=1, max_length=40)
     hardware_fingerprint: Sha256 | None = None
+    device_public_key: str | None = Field(
+        default=None, max_length=400,
+        description="Base64 SubjectPublicKeyInfo of a device-held EC P-256 key; binds token requests to it.")
 
 
 class DeviceEnrollResponse(BaseModel):
@@ -147,9 +150,24 @@ class DeviceEnrollResponse(BaseModel):
     organisation_id: uuid.UUID
 
 
+class DeviceProof(Strict):
+    timestamp_ms: int = Field(ge=0)
+    signature: str = Field(min_length=8, max_length=200, description="Base64 DER ECDSA-SHA256 signature")
+
+
 class DeviceTokenRequest(Strict):
     device_id: uuid.UUID
     device_secret: str = Field(min_length=20, max_length=200)
+    proof: DeviceProof | None = Field(default=None, description="Required once the device has a bound key.")
+
+
+class DeviceBindKeyRequest(Strict):
+    device_public_key: str = Field(min_length=40, max_length=400)
+    proof: DeviceProof = Field(description="Signature by the new key, proving possession.")
+
+
+class DeviceBindKeyResponse(BaseModel):
+    bound: bool
 
 
 class DeviceTokenResponse(BaseModel):
@@ -175,6 +193,7 @@ class DeviceOut(ORM):
     enrolled_at: datetime
     last_seen_at: datetime | None
     revoked_at: datetime | None
+    key_bound: bool = False
 
     @field_validator("platform", mode="before")
     @classmethod
@@ -552,3 +571,19 @@ class ContentPackageOut(ORM):
     sha256: str
     size_bytes: int
     signing_key_id: str
+
+
+class IntegrityChallengeOut(BaseModel):
+    nonce: str
+    expires_at: datetime
+
+
+class IntegrityVerdictIn(Strict):
+    integrity_token: str = Field(min_length=20, max_length=20_000)
+
+
+class IntegrityVerdictOut(BaseModel):
+    device_integrity: str
+    device_labels: list[str]
+    app_verdict: str | None
+    licensing: str | None

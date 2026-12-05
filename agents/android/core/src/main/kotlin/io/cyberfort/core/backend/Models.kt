@@ -17,6 +17,8 @@ data class EnrollRequest(
     val architecture: String? = null,
     @SerialName("agent_version") val agentVersion: String,
     @SerialName("hardware_fingerprint") val hardwareFingerprint: String? = null,
+    /** Base64 SPKI of the device-bound key; once set, every token request must be signed by that key. */
+    @SerialName("device_public_key") val devicePublicKey: String? = null,
 )
 
 @Serializable
@@ -27,7 +29,17 @@ data class DeviceCredentials(
 )
 
 @Serializable
-internal data class TokenRequest(@SerialName("device_id") val deviceId: String, @SerialName("device_secret") val deviceSecret: String)
+internal data class TokenRequest(
+    @SerialName("device_id") val deviceId: String,
+    @SerialName("device_secret") val deviceSecret: String,
+    val proof: DeviceProof? = null,
+)
+
+@Serializable
+data class DeviceProof(@SerialName("timestamp_ms") val timestampMs: Long, val signature: String)
+
+@Serializable
+internal data class BindKeyRequest(@SerialName("device_public_key") val devicePublicKey: String, val proof: DeviceProof)
 
 @Serializable
 internal data class TokenResponse(@SerialName("access_token") val accessToken: String, @SerialName("expires_in") val expiresIn: Long)
@@ -135,3 +147,19 @@ data class ScanSession(val id: String, @SerialName("threats_found") val threatsF
 
 @Serializable
 data class IngestResult(val accepted: Int, val duplicates: Int)
+
+/** Single-use nonce to pass to the Play Integrity API (`IntegrityTokenRequest.setNonce`). */
+@Serializable
+data class IntegrityChallenge(val nonce: String, @SerialName("expires_at") val expiresAt: String)
+
+@Serializable
+data class IntegrityVerdictRequest(@SerialName("integrity_token") val integrityToken: String)
+
+/** Verdict as verified by the backend with Google; "compromised" can only come from here. */
+@Serializable
+data class IntegrityVerdict(
+    @SerialName("device_integrity") val deviceIntegrity: String,
+    @SerialName("device_labels") val deviceLabels: List<String>,
+    @SerialName("app_verdict") val appVerdict: String? = null,
+    val licensing: String? = null,
+)

@@ -27,6 +27,8 @@ class BackendClient(
     private val credentials: () -> DeviceCredentials?,
     pinner: CertificatePinner? = null,
     http: OkHttpClient? = null,
+    /** When the device enrolled with a bound key, every token request is signed with it. */
+    private val signer: DeviceKeySigner? = null,
 ) {
     private val base: HttpUrl = baseUrl.trimEnd('/').plus("/").toHttpUrl()
     private val client: OkHttpClient
@@ -54,6 +56,23 @@ class BackendClient(
     fun uploadEvents(batch: EventBatch): IngestResult =
         decode(IngestResult.serializer(), authed { post("api/v1/agent/events", encode(EventBatch.serializer(), batch)) })
 
+    /** Step 1 of Play Integrity: get a nonce. Fails with HTTP 501 when the server has no Google credentials. */
+    fun integrityChallenge(): IntegrityChallenge =
+        decode(IntegrityChallenge.serializer(), authed { post("api/v1/agent/integrity/challenge", "".toRequestBody(JSON)) })
+
+    /** Step 2: send the token the Play Integrity API returned for that nonce; the server verifies it with Google. */
+    fun submitIntegrityToken(token: String): IntegrityVerdict =
+        decode(IntegrityVerdict.serializer(), authed {
+            post("api/v1/agent/integrity/verdict", encode(IntegrityVerdictRequest.serializer(), IntegrityVerdictRequest(token)))
+        })
+
+    /** Upgrade an already-enrolled device to key binding (one-time; the server refuses to replace a key). */
+    fun bindKey(key: DeviceKeySigner) {
+        val c = credentials() ?: throw BackendException(401, "device is not enrolled")
+        authed { post("api/v1/agent/bind-key", encode(BindKeyRequest.serializer(),
+            BindKeyRequest(key.publicKeySpki(), DeviceProofs.next(key, c.deviceId)))) }
+    }
+
     fun uploadInventory(inv: InventoryUpload): String =
         authed { Request.Builder().url(base.resolve("api/v1/agent/inventory")!!).put(encode(InventoryUpload.serializer(), inv)) }
 
@@ -80,7 +99,8 @@ class BackendClient(
         if (!force && cached != null && now.isBefore(tokenExpiry.minusSeconds(60))) return cached
         val c = credentials() ?: throw BackendException(401, "device is not enrolled")
         val r = decode(TokenResponse.serializer(), execute(post("api/v1/agent/token",
-            encode(TokenRequest.serializer(), TokenRequest(c.deviceId, c.deviceSecret))), auth = false))
+            encode(TokenRequest.serializer(), TokenRequest(c.deviceId, c.deviceSecret,
+                signer?.let { DeviceProofs.next(it, c.deviceId) }))), auth = false))
         token = r.accessToken
         tokenExpiry = now.plusSeconds(r.expiresIn)
         return r.accessToken
@@ -88,7 +108,9 @@ class BackendClient(
 
     private fun authed(build: () -> Request.Builder): String {
         for (attempt in 0..1) {
-            val req = build().header("Authorization", "Bearer ${accessToken(force = attempt > 0)}").build()
+            // Token first: a signed token request must precede any key proof built into the request body.
+            val bearer = accessToken(force = attempt > 0)
+            val req = build().header("Authorization", "Bearer $bearer").build()
             client.newCall(req).execute().use { r ->
                 val text = r.body.string()
                 if (r.code == 401 && attempt == 0) return@use
