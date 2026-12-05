@@ -1,0 +1,35 @@
+name: ml-ci
+on:
+  workflow_dispatch:
+  push:
+    paths: ["ml/**", "engines/scan-core/src/**", ".github/workflows/ml-ci.yml"]
+  pull_request:
+    paths: ["ml/**", "engines/scan-core/src/**", ".github/workflows/ml-ci.yml"]
+permissions:
+  contents: read
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engines/scan-core
+      - name: Build cfscan
+        working-directory: engines/scan-core
+        run: cargo build --release --bin cfscan
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        working-directory: ml
+        run: pip install -e '.[dev]'
+      - name: Lint
+        working-directory: ml
+        run: ruff check . && ruff format --check .
+      - name: Tests (synthetic corpus, engine/LightGBM parity)
+        working-directory: ml
+        env:
+          CFSCAN: ${{ github.workspace }}/engines/scan-core/target/release/cfscan
+        run: pytest -q

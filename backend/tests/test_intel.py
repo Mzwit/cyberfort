@@ -3,6 +3,7 @@ import base64
 import hashlib
 import io
 import json
+import uuid
 import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -375,3 +376,56 @@ def test_android_rules_content(db):
     e = next(x for x in doc["entries"] if x["cve"] == "CVE-2026-28597")
     assert e["patch_level"] == "2026-11-01" and {"14", "15", "16"} <= set(e["affected_versions"]) and e["vendor"] is None
     assert any(x["vendor"] == "qualcomm" for x in doc["entries"])
+
+
+def _report(model_text: str, *, passed: bool = True, synthetic: bool = False, licensed: bool = True) -> dict:
+    return {
+        "model_id": f"pe-test-{uuid.uuid4().hex[:6]}", "feature_version": 1,
+        "artifact_sha256": hashlib.sha256(model_text.encode()).hexdigest(),
+        "dataset": {"name": "d", "license": "x", "commercial_use_approved": licensed, "synthetic": synthetic},
+        "split": {"method": "time"}, "samples": {"used": 1}, "validation": {}, "test": {"auc": 0.999},
+        "threshold": 0.9, "target_fpr": 0.001, "gates": {"passed": passed, "failures": [] if passed else ["x"]},
+    }
+
+
+def test_ml_model_requires_approval_before_publishing(db, client, owner):
+    from app.models import AiModel, User
+    from app.services import model_registry as reg
+
+    priv = Ed25519PrivateKey.generate()
+    keys = {"k1": priv.public_key().public_bytes_raw().hex()}
+    owner_user = db.scalar(select(User).where(User.email == owner["email"]))
+    text = '{"format":1,"model_id":"m"}' + uuid.uuid4().hex
+
+    with pytest.raises(reg.ModelRegistryError, match="does not match"):
+        reg.register(db, _report("other"), text)
+    row = reg.register(db, _report(text), text)
+    assert row.status == "validated"
+    pkg = content.verify(_sign(priv, "k1", "ml_model", 1, text), keys)
+    with pytest.raises(content.PackageRejected, match="not approved"):
+        content.register(db, pkg, "https://cdn.example/m.pkg", "windows", 0)
+    unknown = content.verify(_sign(priv, "k1", "ml_model", 1, "{}"), keys)
+    with pytest.raises(content.PackageRejected, match="does not match any registered model"):
+        content.register(db, unknown, "https://cdn.example/m.pkg", "windows", 0)
+
+    viewer = User(organisation_id=owner_user.organisation_id, email=f"v-{uuid.uuid4().hex[:6]}@example.com",
+                  password_hash="x", role="admin")
+    db.add(viewer)
+    db.flush()
+    with pytest.raises(reg.ModelRegistryError, match="owner"):
+        reg.approve(db, row.id, viewer)
+    reg.approve(db, row.id, owner_user)
+    published = content.register(db, pkg, "https://cdn.example/m.pkg", "windows", 0)
+    db.commit()
+    db.refresh(row)
+    assert row.status == "released" and row.update_package_id == published.id and row.approved_by == owner_user.id
+
+    for kwargs, msg in (({"synthetic": True}, "synthetic"), ({"licensed": False}, "licence"),
+                        ({"passed": False}, "validated")):
+        t = text + str(kwargs)
+        r = reg.register(db, _report(t, **kwargs), t)
+        assert r.status == ("candidate" if kwargs.get("passed") is False else "validated")
+        with pytest.raises(reg.ModelRegistryError, match=msg):
+            reg.approve(db, r.id, owner_user)
+    db.rollback()
+    assert db.get(AiModel, row.id).status == "released"

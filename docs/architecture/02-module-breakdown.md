@@ -21,7 +21,7 @@ Each module lives in its own directory with its own README and tests (see docume
 | `intel/matcher` | CPE + version-range matching against `installed_software`, Android patch level, Windows build/KB | `assess(device)` | 5 | Planned |
 | `intel/risk` | Explainable risk score (CVSS, KEV, EPSS, exposure, criticality, patch, mitigations) | `score(assessment)` | 5 | Planned |
 | `updates/publisher` | Build, sign (Ed25519, HSM/KMS-held key), stage and roll out content packages | | 5 | Planned |
-| `ml/registry` | Model metadata, validation gates, approval workflow | | 6 | Planned |
+| `ml/registry` | Model metadata, validation gates, approval workflow | `model-register`, `model-approve` CLI | 6 | Implemented (`backend/app/services/model_registry.py`) |
 | `workers/` | Celery tasks + beat schedule | | 5 | Planned |
 
 ## 2.2 Shared detection engine (`engines/scan-core/`, Rust)

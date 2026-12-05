@@ -50,3 +50,17 @@ $B scan --trust dev=$PUB --signatures sigs.pkg --yara yara.pkg /path/to/scan
 * The shipped signature set contains only the EICAR test hash. Real malware hash feeds (e.g. abuse.ch MalwareBazaar, with licence review) are wired in by the Phase 5 intelligence pipeline, which will publish signed `signatures` packages.
 * Heuristic weights are initial values; they must be calibrated against a large labelled corpus (Phase 6) before being trusted for auto-remediation.
 * No archive (zip/7z) or installer unpacking yet; no ELF/Mach-O heuristics (not needed for Windows/Android targets; DEX/APK analysis arrives in Phase 4).
+
+## ML (Phase 6)
+
+`src/ml/` holds the versioned static PE feature extractor (v1, 2,354 features) and an evaluator for
+gradient-boosted tree ensembles exported by [`ml/`](../../ml/). A model is loaded only from a signed
+`ml_model` package (`Engine::load_ml_model`, `cfscan scan --ml-model`, or `cf_engine_load_package`
+with component `ml_model`). An ML finding is always `suspicious`, never `malicious`. No model ships
+with the engine.
+
+- `cfscan features [--list FILE] PATHS...` prints the feature vectors as JSONL. The training
+  pipeline uses it.
+- `cfscan feature-names` prints the name of each feature index.
+- `cfscan ml-eval --model model.json PATHS...` scores files with an unsigned model. It is for
+  development and parity tests only.

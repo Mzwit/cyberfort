@@ -11,6 +11,7 @@ pub mod error;
 pub mod ffi;
 pub mod hash;
 pub mod heuristics;
+pub mod ml;
 pub mod quarantine;
 pub mod ransomware;
 pub mod scanner;

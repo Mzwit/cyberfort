@@ -7,6 +7,9 @@ use std::process::ExitCode;
 
 use chrono::{Duration, Utc};
 use clap::{Parser, Subcommand};
+use std::io::Write;
+
+use cyberfort_scan_core::ml;
 use cyberfort_scan_core::quarantine::Vault;
 use cyberfort_scan_core::signed::{self, Manifest, TrustStore};
 use cyberfort_scan_core::{Engine, EngineConfig, Verdict};
@@ -60,6 +63,9 @@ enum Cmd {
         signatures: Option<PathBuf>,
         #[arg(long)]
         yara: Option<PathBuf>,
+        /// Signed `ml_model` package (static PE classifier; can only raise "suspicious")
+        #[arg(long)]
+        ml_model: Option<PathBuf>,
         /// Print the body for POST /api/v1/agent/scans instead of the raw report
         #[arg(long)]
         backend_json: bool,
@@ -84,6 +90,29 @@ enum Cmd {
         #[arg(long)]
         overwrite: bool,
         id: String,
+    },
+    /// Extract the versioned static feature vector of files (ML training pipeline). Writes one JSON
+    /// object per line: {path, sha256, feature_version, is_pe, features|error}.
+    Features {
+        /// File listing input paths, one per line (in addition to positional paths)
+        #[arg(long)]
+        list: Option<PathBuf>,
+        /// Bytes read per file (same limit the engine uses when scanning)
+        #[arg(long, default_value_t = 64 * 1024 * 1024)]
+        max_bytes: usize,
+        paths: Vec<PathBuf>,
+    },
+    /// Print feature names of the current feature version as a JSON array.
+    FeatureNames,
+    /// Score files with an *unsigned* model JSON (development and parity testing only; the engine
+    /// loads models exclusively from signed packages). One JSON object per line.
+    MlEval {
+        #[arg(long)]
+        model: PathBuf,
+        /// Number of top contributions to print
+        #[arg(long, default_value_t = 5)]
+        top: usize,
+        paths: Vec<PathBuf>,
     },
     /// List vault items.
     List {
@@ -117,6 +146,18 @@ fn vault_key(path: &PathBuf) -> Result<[u8; 32], String> {
         .map_err(|e| e.to_string())?
         .try_into()
         .map_err(|_| "vault key must be 32 bytes".to_string())
+}
+
+/// Reads up to `max` bytes and hashes the whole file.
+fn read_prefix(p: &PathBuf, max: usize) -> Result<(Vec<u8>, String), String> {
+    use std::io::Read;
+    let (sha, _) = cyberfort_scan_core::hash::sha256_file(p).map_err(|e| e.to_string())?;
+    let f = fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let mut buf = Vec::new();
+    f.take(max as u64)
+        .read_to_end(&mut buf)
+        .map_err(|e| e.to_string())?;
+    Ok((buf, sha))
 }
 
 fn run(cli: Cli) -> Result<u8, String> {
@@ -177,6 +218,7 @@ fn run(cli: Cli) -> Result<u8, String> {
             trust,
             signatures,
             yara,
+            ml_model,
             backend_json,
             path,
         } => {
@@ -188,6 +230,10 @@ fn run(cli: Cli) -> Result<u8, String> {
             if let Some(p) = yara {
                 eng.load_yara(&fs::read(&p).map_err(|e| e.to_string())?)
                     .map_err(|e| format!("yara: {e}"))?;
+            }
+            if let Some(p) = ml_model {
+                eng.load_ml_model(&fs::read(&p).map_err(|e| e.to_string())?)
+                    .map_err(|e| format!("ml_model: {e}"))?;
             }
             if !eng.has_content() {
                 eprintln!("warning: no signature or YARA content loaded; only heuristics will run");
@@ -249,6 +295,94 @@ fn run(cli: Cli) -> Result<u8, String> {
                     .display()
             );
             Ok(0)
+        }
+        Cmd::Features {
+            list,
+            max_bytes,
+            mut paths,
+        } => {
+            if let Some(l) = list {
+                let text = fs::read_to_string(&l).map_err(|e| format!("{}: {e}", l.display()))?;
+                paths.extend(
+                    text.lines()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(PathBuf::from),
+                );
+            }
+            let mut errors = 0u8;
+            let stdout = std::io::stdout();
+            let mut out = std::io::BufWriter::new(stdout.lock());
+            for p in paths {
+                let line = match read_prefix(&p, max_bytes) {
+                    Ok((data, sha)) => {
+                        let f = ml::extract(&data);
+                        serde_json::json!({"path": p.display().to_string(), "sha256": sha,
+                            "feature_version": ml::FEATURE_VERSION, "is_pe": f.is_pe, "features": f.values})
+                    }
+                    Err(e) => {
+                        errors = 3;
+                        serde_json::json!({"path": p.display().to_string(), "error": e})
+                    }
+                };
+                writeln!(out, "{line}").map_err(|e| e.to_string())?;
+            }
+            Ok(errors)
+        }
+        Cmd::FeatureNames => {
+            println!(
+                "{}",
+                serde_json::to_string(&ml::features::feature_names()).unwrap()
+            );
+            Ok(0)
+        }
+        Cmd::MlEval { model, top, paths } => {
+            let text =
+                fs::read_to_string(&model).map_err(|e| format!("{}: {e}", model.display()))?;
+            let m = ml::Model::from_json(&text).map_err(|e| e.to_string())?;
+            if m.feature_version != ml::FEATURE_VERSION || m.n_features != ml::features::dimension()
+            {
+                return Err(format!(
+                    "model expects feature v{} ({}), engine has v{} ({})",
+                    m.feature_version,
+                    m.n_features,
+                    ml::FEATURE_VERSION,
+                    ml::features::dimension()
+                ));
+            }
+            let names = ml::features::feature_names();
+            let mut code = 0u8;
+            for p in paths {
+                let line = match read_prefix(&p, 64 * 1024 * 1024) {
+                    Ok((data, sha)) => {
+                        let f = ml::extract(&data);
+                        let s = m.score(&f.values).map_err(|e| e.to_string())?;
+                        let flagged = f.is_pe && s.probability >= m.threshold;
+                        if flagged {
+                            code = code.max(1);
+                        }
+                        let tops: Vec<serde_json::Value> = s
+                            .contributions
+                            .iter()
+                            .take(top)
+                            .map(|c| {
+                                serde_json::json!({
+                            "feature": f.describe(c.feature, &names), "index": c.feature,
+                            "value": c.value, "contribution": c.contribution})
+                            })
+                            .collect();
+                        serde_json::json!({"path": p.display().to_string(), "sha256": sha, "is_pe": f.is_pe,
+                            "raw": s.raw, "probability": s.probability, "threshold": m.threshold,
+                            "flagged": flagged, "bias": s.bias, "top_contributions": tops})
+                    }
+                    Err(e) => {
+                        code = code.max(3);
+                        serde_json::json!({"path": p.display().to_string(), "error": e})
+                    }
+                };
+                println!("{line}");
+            }
+            Ok(code)
         }
         Cmd::List { vault, key } => {
             let v = Vault::open(&vault, &vault_key(&key)?).map_err(|e| e.to_string())?;

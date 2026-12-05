@@ -1,5 +1,6 @@
 """Operational commands: python -m app.cli
-{retention,verify-audit,create-owner,intel-sync,intel-match,intel-scheduler,content-publish,android-rules}."""
+{retention,verify-audit,create-owner,intel-sync,intel-match,intel-scheduler,content-publish,
+model-register,model-approve,android-rules}."""
 import argparse
 import getpass
 import json
@@ -35,6 +36,11 @@ def main(argv: list[str] | None = None) -> int:
     pub.add_argument("--url", required=True, help="https URL the agents download the package from")
     pub.add_argument("--platform", choices=["windows", "android"])
     pub.add_argument("--rollout", type=int, default=0, help="percent of devices (0 = staged only)")
+    mr = sub.add_parser("model-register", help="record an ML training run (report.json + model.json) in ai_models")
+    mr.add_argument("--run-dir", required=True, type=Path)
+    ma = sub.add_parser("model-approve", help="owner sign-off for a validated model (required before publishing)")
+    ma.add_argument("--id", required=True)
+    ma.add_argument("--approver-email", required=True)
     ar = sub.add_parser("android-rules", help="write the content for the Android cve_rules package (sign offline)")
     ar.add_argument("--out", required=True, type=Path)
     args = p.parse_args(argv)
@@ -86,6 +92,31 @@ def main(argv: list[str] | None = None) -> int:
                                                     "channel": row.channel, "rollout": row.rollout_percent})
             db.commit()
             print(json.dumps({"id": str(row.id), "component": row.component, "version": row.version, "status": row.status}))
+        elif args.cmd in ("model-register", "model-approve"):
+            import uuid
+
+            from sqlalchemy import select
+
+            from app.services import model_registry as reg
+            try:
+                if args.cmd == "model-register":
+                    report = json.loads((args.run_dir / "report.json").read_text())
+                    row = reg.register(db, report, (args.run_dir / "model.json").read_text())
+                    action, actor_id = "ml_model.registered", None
+                else:
+                    approver = db.scalar(select(User).where(User.email == args.approver_email.lower()))
+                    if approver is None:
+                        raise reg.ModelRegistryError("approver not found")
+                    row = reg.approve(db, uuid.UUID(args.id), approver)
+                    action, actor_id = "ml_model.approved", approver.id
+            except (reg.ModelRegistryError, KeyError, ValueError) as e:
+                print(f"rejected: {e}", file=sys.stderr)
+                return 1
+            audit.record(db, action=action, actor_type="user" if actor_id else "system", actor_id=actor_id,
+                         target_type="ai_model", target_id=row.id,
+                         details={"name": row.name, "status": row.status, "sha256": row.artifact_sha256})
+            db.commit()
+            print(json.dumps({"id": str(row.id), "name": row.name, "status": row.status}))
         elif args.cmd == "android-rules":
             from app.intel import content
             args.out.write_text(content.android_rules_content(db))

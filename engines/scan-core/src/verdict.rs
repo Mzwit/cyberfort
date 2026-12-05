@@ -61,6 +61,9 @@ impl Finding {
             // Exact-hash and rule matches are definitive; heuristics only ever say "suspicious"
             // unless confidence is very high, which keeps false positives out of auto-quarantine.
             DetectionMethod::Signature | DetectionMethod::Yara => Verdict::Malicious,
+            // A statistical model is never sufficient on its own to call a file malicious (and so
+            // never triggers automatic quarantine); an analyst or a definitive method must confirm.
+            DetectionMethod::Ml => Verdict::Suspicious,
             _ if self.confidence >= 0.95 => Verdict::Malicious,
             _ => Verdict::Suspicious,
         }

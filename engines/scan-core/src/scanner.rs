@@ -13,9 +13,10 @@ use walkdir::WalkDir;
 use crate::error::{Error, Result, io_err};
 use crate::hash::sha256_file;
 use crate::heuristics;
+use crate::ml;
 use crate::sigdb::SignatureDb;
 use crate::signed::{self, TrustStore};
-use crate::verdict::{Finding, Verdict};
+use crate::verdict::{DetectionMethod, Finding, Severity, Verdict};
 use crate::yara::YaraEngine;
 
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -72,6 +73,8 @@ pub struct ScanReport {
     pub engine_version: String,
     pub signature_version: Option<u64>,
     pub yara_version: Option<u64>,
+    #[serde(default)]
+    pub ml_model_version: Option<u64>,
     /// Non-clean results only (malicious, suspicious, error).
     pub results: Vec<FileResult>,
 }
@@ -111,8 +114,14 @@ struct CacheKey {
 }
 
 struct CacheEntry {
-    content_versions: (u64, u64),
+    content_versions: (u64, u64, u64),
     result: FileResult,
+}
+
+struct LoadedModel {
+    version: u64,
+    model: ml::Model,
+    names: Vec<String>,
 }
 
 pub struct Engine {
@@ -120,6 +129,7 @@ pub struct Engine {
     trust: TrustStore,
     sigdb: Option<SignatureDb>,
     yara: Option<YaraEngine>,
+    ml: Option<LoadedModel>,
     cache: Mutex<HashMap<CacheKey, CacheEntry>>,
 }
 
@@ -130,6 +140,7 @@ impl Engine {
             trust,
             sigdb: None,
             yara: None,
+            ml: None,
             cache: Mutex::new(HashMap::new()),
         }
     }
@@ -153,6 +164,81 @@ impl Engine {
         Ok(v.manifest.version)
     }
 
+    /// Load (or replace) the static PE classifier from a signed `ml_model` package. The model must
+    /// have been trained on this engine's feature layout.
+    pub fn load_ml_model(&mut self, package: &[u8]) -> Result<u64> {
+        let min = self.ml.as_ref().map(|m| m.version).unwrap_or(0);
+        let v = signed::verify(package, &self.trust, "ml_model", min, Utc::now())?;
+        let model = ml::Model::from_json(&v.content)?;
+        if model.feature_version != ml::FEATURE_VERSION
+            || model.n_features != ml::features::dimension()
+        {
+            return Err(Error::Invalid(format!(
+                "ml model {} expects feature v{} ({} features); engine provides v{} ({})",
+                model.model_id,
+                model.feature_version,
+                model.n_features,
+                ml::FEATURE_VERSION,
+                ml::features::dimension()
+            )));
+        }
+        self.ml = Some(LoadedModel {
+            version: v.manifest.version,
+            model,
+            names: ml::features::feature_names(),
+        });
+        Ok(v.manifest.version)
+    }
+
+    pub fn ml_model_version(&self) -> Option<u64> {
+        self.ml.as_ref().map(|m| m.version)
+    }
+
+    fn ml_finding(&self, data: &[u8]) -> Option<Finding> {
+        let lm = self.ml.as_ref()?;
+        let f = ml::extract(data);
+        if !f.is_pe {
+            return None;
+        }
+        let s = lm.model.score(&f.values).ok()?;
+        if s.probability < lm.model.threshold {
+            return None;
+        }
+        let top: Vec<String> = s
+            .contributions
+            .iter()
+            .filter(|c| c.contribution > 0.0)
+            .take(3)
+            .map(|c| {
+                format!(
+                    "{} = {} (+{:.2})",
+                    f.describe(c.feature, &lm.names),
+                    fmt_value(c.value),
+                    c.contribution
+                )
+            })
+            .collect();
+        Some(Finding {
+            method: DetectionMethod::Ml,
+            threat_name: "ML.PE.Suspicious".into(),
+            family: None,
+            severity: Severity::Medium,
+            confidence: s.probability as f32,
+            explanation: format!(
+                "static ML model '{}' scored {:.3} (reporting threshold {:.3}); largest contributing features \
+                 (Saabas path attribution, not SHAP): {}. A model score alone is never treated as malicious.",
+                lm.model.model_id,
+                s.probability,
+                lm.model.threshold,
+                if top.is_empty() {
+                    "none".to_string()
+                } else {
+                    top.join("; ")
+                }
+            ),
+        })
+    }
+
     pub fn signature_version(&self) -> Option<u64> {
         self.sigdb.as_ref().map(|d| d.version())
     }
@@ -161,15 +247,16 @@ impl Engine {
         self.yara.as_ref().map(|y| y.version())
     }
 
-    fn versions(&self) -> (u64, u64) {
+    fn versions(&self) -> (u64, u64, u64) {
         (
             self.signature_version().unwrap_or(0),
             self.yara_version().unwrap_or(0),
+            self.ml_model_version().unwrap_or(0),
         )
     }
 
     pub fn has_content(&self) -> bool {
-        self.sigdb.is_some() || self.yara.is_some()
+        self.sigdb.is_some() || self.yara.is_some() || self.ml.is_some()
     }
 
     fn excluded(&self, path: &Path) -> bool {
@@ -247,6 +334,7 @@ impl Engine {
             }
             if heuristics::is_pe(&data) {
                 findings.extend(heuristics::analyse_pe(&data));
+                findings.extend(self.ml_finding(&data));
             } else if heuristics::looks_like_script(path.extension().and_then(|e| e.to_str())) {
                 findings.extend(heuristics::analyse_script(&data));
             }
@@ -311,8 +399,17 @@ impl Engine {
             engine_version: ENGINE_VERSION.to_string(),
             signature_version: self.signature_version(),
             yara_version: self.yara_version(),
+            ml_model_version: self.ml_model_version(),
             results,
         }
+    }
+}
+
+fn fmt_value(v: f64) -> String {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v:.4}")
     }
 }
 

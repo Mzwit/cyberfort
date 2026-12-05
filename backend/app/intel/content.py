@@ -70,6 +70,13 @@ def register(db: Session, pkg: VerifiedPackage, artifact_url: str, platform: str
         raise PackageRejected(f"version {m['version']} is not newer than published {latest} (anti-rollback)")
     if not artifact_url.startswith("https://"):
         raise PackageRejected("artifact URL must be https")
+    model = None
+    if m["component"] == "ml_model":
+        from app.services.model_registry import ModelRegistryError, require_approved_for_release
+        try:
+            model = require_approved_for_release(db, m["content_sha256"])
+        except ModelRegistryError as e:
+            raise PackageRejected(str(e)) from e
     row = UpdatePackage(component=m["component"], channel=m["channel"], platform=platform, version=m["version"],
                         artifact_url=artifact_url, sha256=pkg.sha256, size_bytes=pkg.size,
                         manifest_signature=pkg.signature, signing_key_id=pkg.key_id,
@@ -77,6 +84,10 @@ def register(db: Session, pkg: VerifiedPackage, artifact_url: str, platform: str
                         released_at=datetime.now(UTC) if rollout_percent > 0 else None)
     db.add(row)
     db.flush()
+    if model is not None:
+        model.status = "released"
+        model.update_package_id = row.id
+        db.flush()
     return row
 
 

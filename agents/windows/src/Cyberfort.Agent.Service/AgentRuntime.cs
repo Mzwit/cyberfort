@@ -35,7 +35,7 @@ public sealed class AgentRuntime : IDisposable
 
         Engine = new ScanEngine(Options.TrustedKeys, new EngineOptions(Exclusions: Options.Exclusions));
         var contentDir = Path.Combine(Options.DataDirectory, "content");
-        foreach (var component in new[] { "signatures", "yara" })
+        foreach (var component in new[] { "signatures", "yara", "ml_model" })
         {
             var pkg = Path.Combine(contentDir, component + ".pkg");
             if (!File.Exists(pkg))

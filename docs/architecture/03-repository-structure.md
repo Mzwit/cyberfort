@@ -26,7 +26,7 @@ cyberfort/
 │   ├── windows/                  .NET service, WinUI app, minifilter driver, installer (planned, Phase 3)
 │   └── android/                  Kotlin/Compose app (planned, Phase 4)
 ├── portal/                       Admin web portal (planned, Phase 7)
-├── ml/                           Datasets manifests, training, evaluation (planned, Phase 6)
+├── ml/                           Dataset manifests, training, evaluation, export (Phase 6)
 ├── sandbox/                      Isolated analysis environment (planned, Phase 8)
 ├── deploy/
 │   ├── docker-compose.yml        db, redis, one-shot migrate, api (hardened container)

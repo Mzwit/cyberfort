@@ -12,7 +12,7 @@ flowchart TB
         PORT["Filter port client<br/>bounded queue, 5 s timeout"]
         RT["Real-time scan queue<br/>dedupe by FileId+USN"]
         ENG["scan-core (Rust via C ABI)<br/>hash cache, sigdb, YARA-X, PE heuristics"]
-        ML["ONNX Runtime<br/>signed model package"]
+        ML["GBDT evaluator in scan-core<br/>signed ml_model package"]
         BEH["Behaviour monitor<br/>ETW process/file/registry, AMSI provider"]
         RAN["Ransomware guard<br/>entropy + rename-rate, canaries, VSS tamper"]
         NET["Network monitor<br/>WFP user-mode filters, DNS ETW"]

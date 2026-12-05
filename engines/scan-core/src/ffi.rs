@@ -96,6 +96,7 @@ pub unsafe extern "C" fn cf_engine_load_package(
         match unsafe { from_c(component) } {
             Some("signatures") => eng.load_signatures(bytes).map_err(|e| e.to_string()),
             Some("yara") => eng.load_yara(bytes).map_err(|e| e.to_string()),
+            Some("ml_model") => eng.load_ml_model(bytes).map_err(|e| e.to_string()),
             _ => Err("unknown component".to_string()),
         }
     }));
