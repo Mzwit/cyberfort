@@ -32,10 +32,10 @@ public class EndToEndTests
 
         using var engine = Fixtures.LoadedEngine();
         using var store = new AgentStore(tmp.Sub("db/agent.db"));
-        var vault = new QuarantineVault(tmp.Sub("vault/x").Replace("/x", ""), new byte[32]);
+        var vault = new QuarantineVault(System.IO.Path.GetDirectoryName(tmp.Sub("vault/x"))!, new byte[32]);
         var svc = new ScanService(engine, vault, store, NullLogger<ScanService>.Instance);
         File.WriteAllBytes(tmp.Sub("scan/eicar.com"), Fixtures.Eicar);
-        svc.Scan(ScanType.Quick, [tmp.Sub("scan/x").Replace("/x", "")]);
+        svc.Scan(ScanType.Quick, [System.IO.Path.GetDirectoryName(tmp.Sub("scan/x"))!]);
         store.Enqueue("inventory", """{"collected_at":"2026-12-05T10:00:00Z","items":[{"name":"7-Zip 24.08 (x64)","vendor":"Igor Pavlov","version":"24.08"}]}""");
 
         foreach (var item in store.DueOutbox(10, DateTimeOffset.UtcNow))

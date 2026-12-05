@@ -72,7 +72,7 @@ public class ScanServiceTests
     private static (ScanService, AgentStore, QuarantineVault, ScanEngine) Make(TempDir tmp)
     {
         var engine = Fixtures.LoadedEngine();
-        var vault = new QuarantineVault(tmp.Sub("vault/x").Replace("/x", ""), new byte[32]);
+        var vault = new QuarantineVault(System.IO.Path.GetDirectoryName(tmp.Sub("vault/x"))!, new byte[32]);
         var store = new AgentStore(tmp.Sub("db/agent.db"));
         return (new ScanService(engine, vault, store, NullLogger<ScanService>.Instance), store, vault, engine);
     }
@@ -86,7 +86,7 @@ public class ScanServiceTests
         {
             var victim = tmp.Sub("scan/Downloads/eicar.com");
             File.WriteAllBytes(victim, Fixtures.Eicar);
-            var outcome = svc.Scan(ScanType.Custom, [tmp.Sub("scan/x").Replace("/x", "")]);
+            var outcome = svc.Scan(ScanType.Custom, [System.IO.Path.GetDirectoryName(tmp.Sub("scan/x"))!]);
             var action = Assert.Single(outcome.Actions);
             Assert.Equal("quarantined", action.ActionTaken);
             Assert.False(File.Exists(victim));
@@ -112,7 +112,7 @@ public class ScanServiceTests
         using (store) using (engine)
         {
             File.WriteAllText(tmp.Sub("scan/a.txt"), "just text");
-            var outcome = svc.Scan(ScanType.Quick, [tmp.Sub("scan/x").Replace("/x", "")]);
+            var outcome = svc.Scan(ScanType.Quick, [System.IO.Path.GetDirectoryName(tmp.Sub("scan/x"))!]);
             Assert.Empty(outcome.Actions);
             Assert.Equal(1, store.OutboxCount());
             Assert.NotNull(store.LastScanFinished("quick"));
@@ -235,7 +235,7 @@ public class RealtimeNoiseTests
         using var tmp = new TempDir();
         using var engine = Fixtures.LoadedEngine();
         using var store = new AgentStore(tmp.Sub("db/agent.db"));
-        var svc = new ScanService(engine, new QuarantineVault(tmp.Sub("v/x").Replace("/x", ""), new byte[32]), store,
+        var svc = new ScanService(engine, new QuarantineVault(System.IO.Path.GetDirectoryName(tmp.Sub("v/x"))!, new byte[32]), store,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<ScanService>.Instance);
         var f = tmp.Sub("app.exe");
         File.WriteAllText(f, "not really an exe");
