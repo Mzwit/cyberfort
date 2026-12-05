@@ -195,11 +195,11 @@ private fun SettingsScreen(vm: MainViewModel) {
     var dnsOn by remember { mutableStateOf(DnsFilterVpnService.running) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val vpnConsent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (VpnService.prepare(ctx) == null) { ctx.startForegroundService(Intent(ctx, DnsFilterVpnService::class.java)); dnsOn = true }
+        if (VpnService.prepare(ctx) == null) { ctx.startService(Intent(ctx, DnsFilterVpnService::class.java)); dnsOn = true }
     }
     Text("Settings", style = MaterialTheme.typography.headlineSmall)
     Row { Text("DNS protection", Modifier.weight(1f)); Switch(dnsOn, onCheckedChange = { on ->
-        if (on) VpnService.prepare(ctx)?.let { vpnConsent.launch(it) } ?: run { ctx.startForegroundService(Intent(ctx, DnsFilterVpnService::class.java)); dnsOn = true }
+        if (on) VpnService.prepare(ctx)?.let { vpnConsent.launch(it) } ?: run { ctx.startService(Intent(ctx, DnsFilterVpnService::class.java)); dnsOn = true }
         else { ctx.startService(Intent(ctx, DnsFilterVpnService::class.java).setAction(DnsFilterVpnService.ACTION_STOP)); dnsOn = false }
     }) }
     Text("Blocks known malicious domains using a local VPN. Apps using their own encrypted DNS are not covered.", style = MaterialTheme.typography.bodySmall)

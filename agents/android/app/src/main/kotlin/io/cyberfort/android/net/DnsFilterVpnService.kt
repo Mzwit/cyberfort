@@ -1,15 +1,10 @@
 package io.cyberfort.android.net
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
-import io.cyberfort.android.R
 import io.cyberfort.android.data.ContentStore
 import io.cyberfort.core.dns.DnsFilter
 import io.cyberfort.core.dns.DomainBlocklist
@@ -40,7 +35,6 @@ class DnsFilterVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
-        startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
         if (tun == null) start()
         return START_STICKY
     }
@@ -100,17 +94,6 @@ class DnsFilterVpnService : VpnService() {
         return lp.dnsServers.firstOrNull { it.hostAddress != VIRTUAL_DNS }
     }
 
-    private fun notification(): Notification {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.notif_channel_service), NotificationManager.IMPORTANCE_LOW))
-        return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
-            .setContentTitle("DNS protection is on")
-            .setContentText("Known malicious domains are blocked. Other traffic is not inspected.")
-            .setOngoing(true)
-            .build()
-    }
-
     override fun onDestroy() {
         running = false
         scope.cancel()
@@ -124,8 +107,6 @@ class DnsFilterVpnService : VpnService() {
         const val ACTION_STOP = "io.cyberfort.android.STOP_DNS"
         private const val VIRTUAL_CLIENT = "10.111.0.2"
         private const val VIRTUAL_DNS = "10.111.0.1"
-        private const val CHANNEL = "protection"
-        private const val NOTIFICATION_ID = 7
         @Volatile var running = false
         val queries = AtomicLong()
         val blocked = AtomicLong()

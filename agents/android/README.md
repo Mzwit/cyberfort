@@ -28,7 +28,7 @@ Run the E2E test: `CYBERFORT_E2E_API=http://127.0.0.1:8000 CYBERFORT_E2E_ENROLL_
 - **No real-time file scanning.** Apps cannot intercept file opens. CYBERFORT scans installed apps periodically and on demand, and scans APKs the user opens or shares to it.
 - **Cannot remove other apps.** It can only recommend removal and open the system App info screen.
 - **QUERY_ALL_PACKAGES** is required to see installed apps; Google Play allows it for security apps after a policy declaration.
-- **DNS filter** uses `VpnService`. Only one VPN can be active. Apps with their own DNS-over-HTTPS, or Android Private DNS set to a hostname, bypass it. TLS is never intercepted.
+- **DNS filter** uses `VpnService` (no foreground service; the system keeps a bound VPN running, and "Always-on VPN" makes it persistent). Only one VPN can be active. Apps with their own DNS-over-HTTPS, or Android Private DNS set to a hostname, bypass it. TLS is never intercepted.
 - **Wi-Fi details** require location permission (an Android rule).
 - **Play Protect status** is not readable on-device; the Play Integrity verdict must be requested with a cloud project and decoded server-side (backend endpoint planned in Phase 8).
 - **Content keys:** release builds must set `-Pcyberfort.contentKeys=keyId:hex`. Without it the app refuses all signature and reputation packages, and says so in Settings.
