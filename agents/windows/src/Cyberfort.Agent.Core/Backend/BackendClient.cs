@@ -1,0 +1,113 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Cyberfort.Agent.Core.Native;
+
+namespace Cyberfort.Agent.Core.Backend;
+
+public sealed record DeviceCredentials(Guid DeviceId, string DeviceSecret, Guid OrganisationId);
+
+public sealed record EnrollRequest(
+    string EnrollmentToken, string Platform, string Hostname, string OsName, string OsVersion,
+    string? OsBuild, string? Architecture, string AgentVersion, string? HardwareFingerprint = null);
+
+public sealed record HeartbeatResponse(DateTimeOffset ServerTime, Guid? PolicyId, int? PolicyVersion);
+
+public sealed class BackendException(HttpStatusCode status, string message) : Exception(message)
+{
+    public HttpStatusCode Status { get; } = status;
+    /// <summary>4xx other than 401/408/429 will not succeed on retry (bad payload): stop retrying it.</summary>
+    public bool Permanent => (int)Status is >= 400 and < 500 && Status is not (HttpStatusCode.Unauthorized or HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests);
+}
+
+/// <summary>
+/// Client for the CYBERFORT backend agent API (/api/v1/agent/*). HTTPS is required outside development;
+/// production builds additionally pin the backend's public key (configured via <see cref="HttpMessageHandler"/>).
+/// </summary>
+public sealed class BackendClient : IDisposable
+{
+    private readonly HttpClient _http;
+    private readonly Func<DeviceCredentials?> _credentials;
+    private string? _token;
+    private DateTimeOffset _tokenExpiry;
+    private readonly SemaphoreSlim _tokenLock = new(1, 1);
+
+    public BackendClient(HttpClient http, Func<DeviceCredentials?> credentials)
+    {
+        if (http.BaseAddress is null) throw new ArgumentException("HttpClient.BaseAddress must be set");
+        _http = http;
+        _credentials = credentials;
+    }
+
+    private static StringContent JsonBody(object body) =>
+        new(JsonSerializer.Serialize(body, Json.Options), Encoding.UTF8, "application/json");
+
+    private static async Task<BackendException> Fail(HttpResponseMessage r, CancellationToken ct)
+    {
+        var text = await r.Content.ReadAsStringAsync(ct);
+        return new BackendException(r.StatusCode, $"{(int)r.StatusCode} {r.ReasonPhrase}: {text[..Math.Min(text.Length, 500)]}");
+    }
+
+    public async Task<DeviceCredentials> EnrollAsync(EnrollRequest req, CancellationToken ct = default)
+    {
+        using var r = await _http.PostAsync("api/v1/agent/enroll", JsonBody(req), ct);
+        if (!r.IsSuccessStatusCode) throw await Fail(r, ct);
+        return (await r.Content.ReadFromJsonAsync<DeviceCredentials>(Json.Options, ct))!;
+    }
+
+    private async Task<string> TokenAsync(CancellationToken ct, bool force = false)
+    {
+        await _tokenLock.WaitAsync(ct);
+        try
+        {
+            if (!force && _token is not null && DateTimeOffset.UtcNow < _tokenExpiry) return _token;
+            var c = _credentials() ?? throw new InvalidOperationException("device is not enrolled");
+            using var r = await _http.PostAsync("api/v1/agent/token",
+                JsonBody(new { device_id = c.DeviceId, device_secret = c.DeviceSecret }), ct);
+            if (!r.IsSuccessStatusCode) throw await Fail(r, ct);
+            var body = (await r.Content.ReadFromJsonAsync<JsonObject>(ct))!;
+            _token = body["access_token"]!.GetValue<string>();
+            _tokenExpiry = DateTimeOffset.UtcNow.AddSeconds(body["expires_in"]!.GetValue<int>() - 60);
+            return _token;
+        }
+        finally { _tokenLock.Release(); }
+    }
+
+    /// <summary>Sends an authenticated request, refreshing the device token once on 401.</summary>
+    public async Task<string> SendAsync(HttpMethod method, string path, string? jsonBody, CancellationToken ct = default)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            using var req = new HttpRequestMessage(method, path);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await TokenAsync(ct, force: attempt > 0));
+            if (jsonBody is not null) req.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
+            using var r = await _http.SendAsync(req, ct);
+            if (r.StatusCode == HttpStatusCode.Unauthorized && attempt == 0) continue;
+            if (!r.IsSuccessStatusCode) throw await Fail(r, ct);
+            return await r.Content.ReadAsStringAsync(ct);
+        }
+    }
+
+    public async Task<HeartbeatResponse> HeartbeatAsync(object heartbeat, CancellationToken ct = default) =>
+        JsonSerializer.Deserialize<HeartbeatResponse>(
+            await SendAsync(HttpMethod.Post, "api/v1/agent/heartbeat", JsonSerializer.Serialize(heartbeat, Json.Options), ct),
+            Json.Options)!;
+
+    public async Task<JsonNode?> GetPolicyAsync(CancellationToken ct = default) =>
+        JsonNode.Parse(await SendAsync(HttpMethod.Get, "api/v1/agent/policy", null, ct));
+
+    public void Dispose() => _tokenLock.Dispose();
+
+    /// <summary>Delivers one outbox item. Kinds map to agent endpoints.</summary>
+    public Task<string> DeliverAsync(string kind, string body, CancellationToken ct = default) => kind switch
+    {
+        "scan" => SendAsync(HttpMethod.Post, "api/v1/agent/scans", body, ct),
+        "events" => SendAsync(HttpMethod.Post, "api/v1/agent/events", body, ct),
+        "network_events" => SendAsync(HttpMethod.Post, "api/v1/agent/network-events", body, ct),
+        "inventory" => SendAsync(HttpMethod.Put, "api/v1/agent/inventory", body, ct),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown outbox kind"),
+    };
+}

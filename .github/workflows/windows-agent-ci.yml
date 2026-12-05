@@ -1,0 +1,25 @@
+name: windows-agent-ci
+on:
+  push:
+    paths: ["agents/windows/**", "engines/scan-core/**", ".github/workflows/windows-agent-ci.yml"]
+  pull_request:
+    paths: ["agents/windows/**", "engines/scan-core/**", ".github/workflows/windows-agent-ci.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - run: cargo build --release
+        working-directory: engines/scan-core
+      - run: dotnet test agents/windows/Cyberfort.Agent.slnx
+      - run: dotnet publish agents/windows/src/Cyberfort.Agent.Service -c Release -r win-x64 -o publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cyberfort-agent-win-x64
+          path: publish

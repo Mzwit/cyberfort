@@ -1,0 +1,57 @@
+using System.Runtime.Versioning;
+using Cyberfort.Agent.Core.Backend;
+using Cyberfort.Agent.Core.Scanning;
+using Cyberfort.Agent.Service;
+
+[assembly: SupportedOSPlatform("windows")]
+
+// Command-line modes (run elevated):
+//   CyberfortAgent.exe                         run as the Windows service "CyberfortSvc"
+//   CyberfortAgent.exe enroll --token <token>  enrol this device with the backend (one-time)
+//   CyberfortAgent.exe scan <path>             on-demand scan from the console
+//   CyberfortAgent.exe quarantine list | restore <id>
+
+var builder = Host.CreateApplicationBuilder(args.Length > 0 && args[0] is "enroll" or "scan" or "quarantine" ? [] : args);
+builder.Services.AddWindowsService(o => o.ServiceName = "CyberfortSvc");
+builder.Services.Configure<AgentOptions>(builder.Configuration.GetSection("Agent"));
+builder.Services.AddSingleton<AgentRuntime>();
+builder.Services.AddHostedService<SyncWorker>();
+builder.Services.AddHostedService<ScheduledScanWorker>();
+builder.Services.AddHostedService<RealtimeWorker>();
+using var host = builder.Build();
+
+if (args.Length == 0 || args[0].StartsWith('-'))
+{
+    await host.RunAsync();
+    return 0;
+}
+
+var rt = host.Services.GetRequiredService<AgentRuntime>();
+switch (args)
+{
+    case ["enroll", "--token", var token]:
+        if (rt.Backend is null) { Console.Error.WriteLine("Agent:BackendUrl is not configured"); return 2; }
+        var creds = await rt.Backend.EnrollAsync(new EnrollRequest(token, "windows", Environment.MachineName, "Windows",
+            Environment.OSVersion.Version.ToString(), null, System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant(),
+            typeof(AgentOptions).Assembly.GetName().Version?.ToString() ?? "0.0.0"));
+        rt.SaveCredentials(creds);
+        Console.WriteLine($"Enrolled as device {creds.DeviceId}");
+        return 0;
+    case ["scan", var path]:
+        var outcome = rt.Scanner.Scan(ScanType.Custom, [path]);
+        Console.WriteLine($"{outcome.Report.ObjectsScanned} objects scanned, {outcome.Actions.Count} detections");
+        foreach (var a in outcome.Actions)
+            Console.WriteLine($"  {a.Result.Verdict}: {a.Result.Path} — {a.Result.Primary?.ThreatName} [{a.ActionTaken}]");
+        foreach (var e in outcome.Report.Results.Where(r => r.Error is not null))
+            Console.WriteLine($"  error: {e.Path}: {e.Error}");
+        return outcome.Actions.Count > 0 ? 1 : 0;
+    case ["quarantine", "list"]:
+        foreach (var q in rt.Vault.List()) Console.WriteLine($"{q.Id}  {q.QuarantinedAt:u}  {q.ThreatName}  {q.OriginalPath}");
+        return 0;
+    case ["quarantine", "restore", var id]:
+        Console.WriteLine($"Restored to {rt.Vault.Restore(id)}");
+        return 0;
+    default:
+        Console.Error.WriteLine("Unknown command");
+        return 2;
+}

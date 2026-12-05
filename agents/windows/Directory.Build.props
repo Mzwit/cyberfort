@@ -1,0 +1,10 @@
+<Project>
+  <!-- Copy the native scan engine next to the managed binaries when it has been built. -->
+  <PropertyGroup>
+    <ScanCoreDir>$(MSBuildThisFileDirectory)..\..\engines\scan-core\target\release\</ScanCoreDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(ScanCoreDir)cyberfort_scan_core.dll" Condition="Exists('$(ScanCoreDir)cyberfort_scan_core.dll')" CopyToOutputDirectory="PreserveNewest" Link="cyberfort_scan_core.dll" Visible="false" />
+    <None Include="$(ScanCoreDir)libcyberfort_scan_core.so" Condition="Exists('$(ScanCoreDir)libcyberfort_scan_core.so')" CopyToOutputDirectory="PreserveNewest" Link="libcyberfort_scan_core.so" Visible="false" />
+  </ItemGroup>
+</Project>

@@ -169,3 +169,116 @@ pub unsafe extern "C" fn cf_engine_free(engine: *mut Engine) {
         drop(unsafe { Box::from_raw(engine) });
     }
 }
+
+unsafe fn vault_from(
+    dir: *const c_char,
+    key: *const u8,
+) -> Result<crate::quarantine::Vault, String> {
+    let d = unsafe { from_c(dir) }.ok_or("vault dir is NULL or not UTF-8")?;
+    if key.is_null() {
+        return Err("key is NULL".into());
+    }
+    let k: [u8; 32] = unsafe { std::slice::from_raw_parts(key, 32) }
+        .try_into()
+        .expect("32 bytes");
+    crate::quarantine::Vault::open(Path::new(d), &k).map_err(|e| e.to_string())
+}
+
+fn json_result(r: std::thread::Result<Result<String, String>>) -> *mut c_char {
+    match r {
+        Ok(Ok(s)) => to_c(s),
+        Ok(Err(e)) => {
+            set_error(e);
+            std::ptr::null_mut()
+        }
+        Err(_) => {
+            set_error("panic in vault operation".into());
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// Quarantines `path` into the vault at `dir` with the 32-byte `key`. Returns the record as JSON or NULL.
+///
+/// # Safety
+/// String arguments must be valid NUL-terminated strings; `key` must point to 32 readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cf_vault_quarantine(
+    dir: *const c_char,
+    key: *const u8,
+    path: *const c_char,
+    threat: *const c_char,
+) -> *mut c_char {
+    json_result(catch_unwind(AssertUnwindSafe(|| {
+        let v = unsafe { vault_from(dir, key) }?;
+        let p = unsafe { from_c(path) }.ok_or("path is NULL")?;
+        let t = unsafe { from_c(threat) }.unwrap_or("unknown");
+        let rec = v.quarantine(Path::new(p), t).map_err(|e| e.to_string())?;
+        Ok(serde_json::to_string(&rec).expect("serialisable"))
+    })))
+}
+
+/// Restores item `id`. Returns the restored path as a JSON string or NULL.
+///
+/// # Safety
+/// As for `cf_vault_quarantine`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cf_vault_restore(
+    dir: *const c_char,
+    key: *const u8,
+    id: *const c_char,
+    overwrite: bool,
+) -> *mut c_char {
+    json_result(catch_unwind(AssertUnwindSafe(|| {
+        let v = unsafe { vault_from(dir, key) }?;
+        let id = unsafe { from_c(id) }.ok_or("id is NULL")?;
+        let p = v.restore(id, overwrite).map_err(|e| e.to_string())?;
+        Ok(serde_json::to_string(&p.display().to_string()).expect("serialisable"))
+    })))
+}
+
+/// Lists vault items as a JSON array, or NULL on error.
+///
+/// # Safety
+/// As for `cf_vault_quarantine`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cf_vault_list(dir: *const c_char, key: *const u8) -> *mut c_char {
+    json_result(catch_unwind(AssertUnwindSafe(|| {
+        let v = unsafe { vault_from(dir, key) }?;
+        Ok(serde_json::to_string(&v.list().map_err(|e| e.to_string())?).expect("serialisable"))
+    })))
+}
+
+/// Permanently deletes vault item `id`. Returns 0 on success, -1 on error.
+///
+/// # Safety
+/// As for `cf_vault_quarantine`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cf_vault_delete(
+    dir: *const c_char,
+    key: *const u8,
+    id: *const c_char,
+) -> i32 {
+    let r = catch_unwind(AssertUnwindSafe(|| {
+        let v = unsafe { vault_from(dir, key) }?;
+        let id = unsafe { from_c(id) }.ok_or("id is NULL")?;
+        v.delete(id).map_err(|e| e.to_string())
+    }));
+    match r {
+        Ok(Ok(())) => 0,
+        Ok(Err(e)) => {
+            set_error(e);
+            -1
+        }
+        Err(_) => {
+            set_error("panic in vault delete".into());
+            -1
+        }
+    }
+}
+
+/// Engine version string (static, do not free).
+#[unsafe(no_mangle)]
+pub extern "C" fn cf_engine_version() -> *const c_char {
+    concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr() as *const c_char
+}

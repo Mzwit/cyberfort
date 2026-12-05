@@ -1,0 +1,67 @@
+; CYBERFORT minifilter. STATUS: not yet built or tested.
+; The Altitude below is a TEST VALUE inside the FSFilter Anti-Virus load-order range (320000-329998).
+; A production altitude must be requested from Microsoft (https://learn.microsoft.com/windows-hardware/drivers/ifs/minifilter-altitude-request)
+; before release.
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = "AntiVirus"
+ClassGuid   = {b1d1a169-c54f-4379-81db-bee7d88d7454}
+Provider    = %ManufacturerName%
+DriverVer   =
+CatalogFile = CyberfortFilter.cat
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[DefaultInstall.NTamd64]
+OptionDesc = %ServiceDescription%
+CopyFiles  = Cyberfort.DriverFiles
+
+[DefaultInstall.NTamd64.Services]
+AddService = %ServiceName%,,Cyberfort.Service
+
+[DefaultUninstall.NTamd64]
+LegacyUninstall = 1
+DelFiles = Cyberfort.DriverFiles
+
+[DefaultUninstall.NTamd64.Services]
+DelService = %ServiceName%,0x200
+
+[Cyberfort.Service]
+DisplayName    = %ServiceName%
+Description    = %ServiceDescription%
+ServiceBinary  = %13%\%DriverName%.sys
+Dependencies   = "FltMgr"
+ServiceType    = 2        ; SERVICE_FILE_SYSTEM_DRIVER
+StartType      = 3        ; SERVICE_DEMAND_START (the service loads it; switch to 0 boot-start only after HLK)
+ErrorControl   = 1
+LoadOrderGroup = "FSFilter Anti-Virus"
+AddReg         = Cyberfort.AddRegistry
+
+[Cyberfort.AddRegistry]
+HKR,"Parameters","SupportedFeatures",0x00010001,0x3
+HKR,"Parameters\Instances","DefaultInstance",0x00000000,%DefaultInstance%
+HKR,"Parameters\Instances\"%Instance1.Name%,"Altitude",0x00000000,%Instance1.Altitude%
+HKR,"Parameters\Instances\"%Instance1.Name%,"Flags",0x00010001,%Instance1.Flags%
+
+[Cyberfort.DriverFiles]
+%DriverName%.sys
+
+[SourceDisksFiles]
+CyberfortFilter.sys = 1,,
+
+[SourceDisksNames]
+1 = %DiskId1%,,,
+
+[Strings]
+ManufacturerName   = "CYBERFORT"
+ServiceDescription = "CYBERFORT on-access scanning minifilter"
+ServiceName        = "CyberfortFilter"
+DriverName         = "CyberfortFilter"
+DiskId1            = "CYBERFORT Filter Installation Disk"
+DefaultInstance    = "CyberfortFilter Instance"
+Instance1.Name     = "CyberfortFilter Instance"
+Instance1.Altitude = "328990"   ; TEST VALUE - replace with the Microsoft-assigned altitude
+Instance1.Flags    = 0x0
