@@ -117,4 +117,4 @@ flowchart TB
 | Windows agent, minifilter, Rust engine | Not started (Phase 3) |
 | Android app | Not started (Phase 4) |
 | ML models | Pipeline, engine evaluator and approval registry implemented (Phase 6); no trained model shipped (needs a licensed dataset) |
-| Admin portal UI | Not started (Phase 7); API exists |
+| Admin portal UI | Implemented (Phase 7, `portal/`), tested end to end against the real backend |

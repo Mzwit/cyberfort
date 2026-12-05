@@ -1,0 +1,26 @@
+import type { components } from "./schema";
+
+type S = components["schemas"];
+export type User = S["UserOut"];
+export type Role = S["UserCreate"]["role"];
+export type Device = S["DeviceOut"];
+export type Threat = S["ThreatOut"];
+export type Vulnerability = S["VulnerabilityOut"];
+export type SecurityEvent = S["SecurityEventOut"];
+export type EventPage = S["Page_SecurityEventOut_"];
+export type Notification = S["NotificationOut"];
+export type Audit = S["AuditOut"];
+export type AuditVerify = S["AuditVerifyOut"];
+export type EnrollmentToken = S["EnrollmentTokenOut"];
+export type EnrollmentTokenCreated = S["EnrollmentTokenCreated"];
+export type Group = S["GroupOut"];
+export type Policy = S["PolicyOut"];
+export type PolicySettings = S["PolicySettings"];
+export type Software = S["SoftwareOut"];
+export type ScanSession = S["ScanSessionOut"];
+export type IntelSource = S["IntelSourceOut"];
+export type Organisation = S["OrganisationOut"];
+export type DashboardSummary = S["DashboardSummary"];
+export type ContentPackage = S["ContentPackageRow"];
+export type AiModel = S["AiModelRow"];
+export type TokenPair = S["TokenPair"];

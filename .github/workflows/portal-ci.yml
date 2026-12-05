@@ -1,0 +1,74 @@
+name: portal-ci
+on:
+  workflow_dispatch:
+  push:
+    paths: ["portal/**", "backend/app/**", "docs/api/openapi.json", ".github/workflows/portal-ci.yml"]
+  pull_request:
+    paths: ["portal/**", "backend/app/**", "docs/api/openapi.json", ".github/workflows/portal-ci.yml"]
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: portal
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: portal/package-lock.json
+      - run: npm ci
+      - name: Generated API types match docs/api/openapi.json
+        run: npm run gen:api && git diff --exit-code src/api/schema.ts
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx vite build
+      - run: npm audit --omit=dev --audit-level=high
+
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cyberfort
+          POSTGRES_PASSWORD: devpass
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U cyberfort" --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -e ../backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: portal/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: End-to-end against the real backend and PostgreSQL
+        run: npx playwright test
+        env:
+          CYBERFORT_PYTHON: python
+          CYBERFORT_E2E_ADMIN_URL: postgresql+psycopg://cyberfort:devpass@localhost:5432/postgres
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the production image
+        run: docker build -t cyberfort-portal:ci .
+      - name: Smoke test (static files, SPA routing, security headers)
+        run: |
+          docker run -d --name portal -p 8080:8080 --add-host api:127.0.0.1 cyberfort-portal:ci
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8080/ >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8080/devices | grep -q '<div id="root">'
+          curl -sSI http://127.0.0.1:8080/ | grep -qi "content-security-policy: default-src 'self'"
+          curl -sSI http://127.0.0.1:8080/ | grep -qi "x-frame-options: DENY"

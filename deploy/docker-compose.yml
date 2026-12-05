@@ -62,5 +62,15 @@ services:
     depends_on:
       migrate: {condition: service_completed_successfully}
 
+  # Admin portal: static build behind nginx, which also proxies /api to the backend (same origin).
+  portal:
+    build: ../portal
+    ports: ["127.0.0.1:8080:8080"]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    depends_on: [api]
+
 volumes:
   pgdata:

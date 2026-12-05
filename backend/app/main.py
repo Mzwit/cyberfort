@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.api.routes import admin, agent, auth, vulns
+from app.api.routes import admin, agent, auth, dashboard, vulns
 from app.core.config import get_settings
 from app.core.db import session_factory
 from app.core.logging import configure_logging, log, request_id_var
@@ -61,6 +61,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix=api)
     app.include_router(agent.router, prefix=api)
     app.include_router(admin.router, prefix=api)
+    app.include_router(dashboard.router, prefix=api)
     app.include_router(vulns.router, prefix=api)
     app.include_router(vulns.agent_router, prefix=api)
 

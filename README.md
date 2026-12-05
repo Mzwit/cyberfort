@@ -14,7 +14,8 @@ AI-assisted endpoint security platform for Windows 10/11 and Android, with a cen
 | Android (Phase 4) | Shared core **implemented and tested** (32 tests); app builds and passes lint in CI, **not yet run on a device** — [`agents/android/`](agents/android/) |
 | CVE intelligence (Phase 5): NVD, CISA KEV, FIRST EPSS, OSV Android bulletins, matcher, risk scoring, signed content publishing | **Implemented and tested** on real CVE records (16 tests); live feeds checked in CI — [`backend/app/intel/`](backend/app/intel/) |
 | ML (Phase 6): static PE features + tree-ensemble evaluator in the engine, training/evaluation/export pipeline, model registry with owner approval | **Pipeline implemented and tested** (engine matches LightGBM to <1e-12). **No model is shipped**: none has been trained on real data yet, because that needs a dataset licensed for commercial use — [`ml/`](ml/) |
-| Sandbox, dashboards/portal, hardening, packaging (Phases 7-9) | Not started. Their directories contain only a README describing the plan. |
+| Admin portal (Phase 7): overview dashboard, devices, threats, vulnerabilities, events, users, enrolment, policies, content/feeds/model registry, audit log | **Implemented and tested** (8 unit tests, 3 browser end-to-end tests against the real backend) — [`portal/`](portal/) |
+| Sandbox, hardening, packaging (Phases 8-9) | Not started. |
 
 Nothing in this repository fabricates detections or security status. The backend stores only what agents report.
 
