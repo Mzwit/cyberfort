@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">CYBERFORT</string>
+    <string name="notif_channel_alerts">Security alerts</string>
+    <string name="notif_channel_service">Protection status</string>
+</resources>
