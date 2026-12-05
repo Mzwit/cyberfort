@@ -43,6 +43,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    lint {
+        abortOnError = true
+        textReport = true
+        textOutput = file("stdout")
+    }
+
     packaging { resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF") }
 }
 
