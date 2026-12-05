@@ -1,3 +1,4 @@
+import copy
 import json
 from pathlib import Path
 
@@ -24,6 +25,17 @@ def test_parse_maps_windows_releases_and_skips_other_products():
     assert msrc.map_product("Windows 11 version 24H2 for ARM64-based Systems") == ("windows_11_24h2", "arm64")
     assert msrc.map_product("Windows Server 2012 R2 (Server Core installation)") == ("windows_server_2012_r2", "x64")
     assert msrc.map_product("Microsoft Edge (Chromium-based)") is None
+
+
+
+def test_lowest_fixed_build_wins_when_a_later_kb_is_listed_first():
+    doc = copy.deepcopy(DOC)
+    v = next(x for x in doc["Vulnerability"] if x["CVE"] == "CVE-2024-38063")
+    srv = next(r for r in v["Remediations"] if r.get("FixedBuild", "").startswith("10.0.20348"))
+    later = {**copy.deepcopy(srv), "FixedBuild": "10.0.20348.2700", "Description": {"Value": "5042881"}}
+    v["Remediations"].insert(0, later)
+    rows = {(r.product, r.arch): (r.fixed_build, r.kb) for r in msrc.parse_cvrf(doc) if r.cve_id == "CVE-2024-38063"}
+    assert rows[("windows_server_2022", "x64")] == ("10.0.20348.2655", "5041160")
 
 
 def test_changed_releases():

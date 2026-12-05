@@ -80,7 +80,9 @@ def parse_cvrf(doc: dict) -> list[MsrcRow]:
             if t.get("Type") == THREAT_SEVERITY:
                 for pid in t.get("ProductID") or []:
                     sev_by_pid[pid] = _val(t.get("Description"))
-        seen: set[tuple[str, str | None]] = set()
+        # Several vendor fixes can be listed for one product (a revised CVE can add a later cumulative
+        # update, listed first). The *lowest* fixed build is the first one containing the fix, so keep it.
+        best: dict[tuple[str, str | None], MsrcRow] = {}
         for r in v.get("Remediations") or []:
             build = (r.get("FixedBuild") or "").strip()
             if r.get("Type") != REMEDIATION_VENDOR_FIX or not _BUILD.match(build):
@@ -93,12 +95,18 @@ def parse_cvrf(doc: dict) -> list[MsrcRow]:
                 if mapped is None:
                     continue
                 product, arch = mapped
-                if (product, arch) in seen:
-                    continue  # several KBs (e.g. hotpatch + LCU) for one product: keep the first listed
-                seen.add((product, arch))
-                out.append(MsrcRow(cve, _val(v.get("Title")), (sev_by_pid.get(pid) or None), product, names[pid], arch,
-                                   build, kb if kb.isdigit() else None, r.get("URL"), release))
+                prev = best.get((product, arch))
+                if prev is not None and _build_key(prev.fixed_build) <= _build_key(build):
+                    continue
+                best[(product, arch)] = MsrcRow(cve, _val(v.get("Title")), (sev_by_pid.get(pid) or None), product,
+                                                names[pid], arch, build, kb if kb.isdigit() else None, r.get("URL"),
+                                                release)
+        out.extend(best.values())
     return out
+
+
+def _build_key(build: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in build.split("."))
 
 
 class MsrcClient:

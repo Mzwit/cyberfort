@@ -53,4 +53,11 @@ def test_msrc_live():
     got = {(r.product, r.arch): (r.fixed_build, r.kb) for r in rows}
     assert got[("windows_11_23h2", "x64")] == ("10.0.22631.4037", "5041585"), got
     assert got[("windows_10_22h2", "x64")] == ("10.0.19045.4780", "5041580"), got
-    assert got[("windows_server_2022", "x64")] == ("10.0.20348.2655", "5041160"), got
+    doc = c.document("2024-Aug")
+    names = {p["ProductID"]: p["Value"] for p in doc["ProductTree"]["FullProductName"]}
+    vuln = next(v for v in doc["Vulnerability"] if v.get("CVE") == "CVE-2024-38063")
+    listed = sorted({(r.get("FixedBuild"), msrc._val(r.get("Description")), names.get(pid))
+                     for r in vuln.get("Remediations") or [] for pid in r.get("ProductID") or []
+                     if names.get(pid, "").startswith("Windows Server 2022") and r.get("FixedBuild")})
+    # Lowest listed fixed build wins (the document also lists a later cumulative update for this CVE).
+    assert got[("windows_server_2022", "x64")] == ("10.0.20348.2655", "5041160"), listed
