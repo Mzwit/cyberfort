@@ -1,0 +1,33 @@
+name: scan-core-ci
+on:
+  push:
+    paths: ["engines/scan-core/**", ".github/workflows/scan-core-ci.yml"]
+  pull_request:
+    paths: ["engines/scan-core/**", ".github/workflows/scan-core-ci.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: engines/scan-core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'windows-latest'
+        with:
+          name: scan-core-windows
+          path: |
+            engines/scan-core/target/release/cyberfort_scan_core.dll
+            engines/scan-core/target/release/cfscan.exe

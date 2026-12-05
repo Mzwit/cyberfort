@@ -1,0 +1,34 @@
+[package]
+name = "cyberfort-scan-core"
+version = "0.1.0"
+edition = "2024"
+description = "CYBERFORT portable detection engine: hashing, signed signature sets, YARA-X, heuristics, quarantine, ransomware behaviour detection"
+license = "Proprietary"
+rust-version = "1.85"
+
+[lib]
+name = "cyberfort_scan_core"
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[dependencies]
+sha2 = "0.11"
+ed25519-dalek = "3"
+goblin = "0.10"
+aes-gcm = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+walkdir = "2.5"
+yara-x = "1.25"
+base64 = "0.22"
+hex = "0.4"
+getrandom = "0.3"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = true
+codegen-units = 1
