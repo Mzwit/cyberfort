@@ -19,7 +19,7 @@ def test_parse_maps_windows_releases_and_skips_other_products():
         ("windows_11_23h2", "x64"): ("10.0.22631.4037", "5041585"),
         ("windows_11_23h2", "arm64"): ("10.0.22631.4037", "5041585"),
         ("windows_10_22h2", "x64"): ("10.0.19045.4780", "5041580"),
-        ("windows_server_2022", "x64"): ("10.0.20348.2655", "5041160"),
+        ("windows_server_2022", "x64"): ("10.0.20348.2700", "5042881"),
     }
     assert all(r.cve_id == "CVE-2024-38063" and r.severity == "Critical" and r.release == "2024-Aug" for r in rows)
     assert msrc.map_product("Windows 11 version 24H2 for ARM64-based Systems") == ("windows_11_24h2", "arm64")
@@ -32,10 +32,10 @@ def test_lowest_fixed_build_wins_when_a_later_kb_is_listed_first():
     doc = copy.deepcopy(DOC)
     v = next(x for x in doc["Vulnerability"] if x["CVE"] == "CVE-2024-38063")
     srv = next(r for r in v["Remediations"] if r.get("FixedBuild", "").startswith("10.0.20348"))
-    later = {**copy.deepcopy(srv), "FixedBuild": "10.0.20348.2700", "Description": {"Value": "5042881"}}
+    later = {**copy.deepcopy(srv), "FixedBuild": "10.0.20348.2762", "Description": {"Value": "5044281"}}
     v["Remediations"].insert(0, later)
     rows = {(r.product, r.arch): (r.fixed_build, r.kb) for r in msrc.parse_cvrf(doc) if r.cve_id == "CVE-2024-38063"}
-    assert rows[("windows_server_2022", "x64")] == ("10.0.20348.2655", "5041160")
+    assert rows[("windows_server_2022", "x64")] == ("10.0.20348.2700", "5042881")
 
 
 def test_changed_releases():

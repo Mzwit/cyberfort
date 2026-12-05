@@ -25,8 +25,8 @@
          "ProductID": ["12243", "12242"], "Type": 2, "SubType": "Security Update", "FixedBuild": "10.0.22631.4037"},
         {"Description": {"Value": "5041580"}, "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5041580",
          "ProductID": ["11929"], "Type": 2, "SubType": "Security Update", "FixedBuild": "10.0.19045.4780"},
-        {"Description": {"Value": "5041160"}, "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5041160",
-         "ProductID": ["11923", "11924"], "Type": 2, "SubType": "Security Update", "FixedBuild": "10.0.20348.2655"},
+        {"Description": {"Value": "5042881"}, "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5042881",
+         "ProductID": ["11923", "11924"], "Type": 2, "SubType": "Security Update", "FixedBuild": "10.0.20348.2700"},
         {"Description": {"Value": "Release Notes"}, "URL": "https://support.microsoft.com/", "ProductID": ["12243"], "Type": 2}
       ]
     },

@@ -59,5 +59,5 @@ def test_msrc_live():
     listed = sorted({(r.get("FixedBuild"), msrc._val(r.get("Description")), names.get(pid))
                      for r in vuln.get("Remediations") or [] for pid in r.get("ProductID") or []
                      if names.get(pid, "").startswith("Windows Server 2022") and r.get("FixedBuild")})
-    # Lowest listed fixed build wins (the document also lists a later cumulative update for this CVE).
-    assert got[("windows_server_2022", "x64")] == ("10.0.20348.2655", "5041160"), listed
+    # MSRC lists KB5042881 for Server 2022 in this release (matches NVD's 10.0.20348.2700 bound).
+    assert got[("windows_server_2022", "x64")] == ("10.0.20348.2700", "5042881"), listed
