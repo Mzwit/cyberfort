@@ -10,19 +10,23 @@ using Cyberfort.Agent.Service;
 //   CyberfortAgent.exe enroll --token <token>  enrol this device with the backend (one-time)
 //   CyberfortAgent.exe scan <path>             on-demand scan from the console
 //   CyberfortAgent.exe quarantine list | restore <id>
+//   CyberfortAgent.exe licence <key>           activate a licence key (consumer edition)
 
 // Content root = install folder: a Windows service starts in System32, where appsettings.json is not found.
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 {
-    Args = args.Length > 0 && args[0] is "enroll" or "scan" or "quarantine" ? [] : args,
+    Args = args.Length > 0 && args[0] is "enroll" or "scan" or "quarantine" or "licence" ? [] : args,
     ContentRootPath = AppContext.BaseDirectory,
 });
+// Consumer builds ship consumer.json (backend URL, content keys, ConsumerMode) next to appsettings.json.
+builder.Configuration.AddJsonFile("consumer.json", optional: true, reloadOnChange: false);
 builder.Services.AddWindowsService(o => o.ServiceName = "CyberfortSvc");
 builder.Services.Configure<AgentOptions>(builder.Configuration.GetSection("Agent"));
 builder.Services.AddSingleton<AgentRuntime>();
 builder.Services.AddHostedService<SyncWorker>();
 builder.Services.AddHostedService<ScheduledScanWorker>();
 builder.Services.AddHostedService<RealtimeWorker>();
+builder.Services.AddHostedService<PipeServerWorker>();
 using var host = builder.Build();
 
 if (args.Length == 0 || args[0].StartsWith('-'))
@@ -44,6 +48,12 @@ switch (args)
         rt.SaveCredentials(creds);
         rt.MarkKeyBound();
         Console.WriteLine($"Enrolled as device {creds.DeviceId} (key: {(rt.EnrolmentKey().HardwareBacked ? "TPM" : "software CNG, no TPM available")})");
+        return 0;
+    case ["licence", var key]:
+        if (rt.Backend is null || rt.Credentials() is null) { Console.Error.WriteLine("This computer is not registered yet"); return 2; }
+        var ent = await rt.Backend.ActivateLicenceAsync(key);
+        rt.SaveEntitlement(ent);
+        Console.WriteLine($"Licence active ({ent.State}, key ending {ent.LicenceHint})");
         return 0;
     case ["scan", var path]:
         var outcome = rt.Scanner.Scan(ScanType.Custom, [path]);

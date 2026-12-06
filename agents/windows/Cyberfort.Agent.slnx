@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Cyberfort.Agent.Core/Cyberfort.Agent.Core.csproj" />
     <Project Path="src/Cyberfort.Agent.Service/Cyberfort.Agent.Service.csproj" />
+    <Project Path="src/Cyberfort.Tray/Cyberfort.Tray.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Cyberfort.Agent.Tests/Cyberfort.Agent.Tests.csproj" />

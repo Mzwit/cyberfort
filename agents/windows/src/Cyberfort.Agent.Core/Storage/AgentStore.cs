@@ -37,6 +37,13 @@ public sealed class AgentStore : IDisposable
                 threats_found INTEGER NOT NULL,
                 errors INTEGER NOT NULL,
                 report_json TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS detections (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                detected_at TEXT NOT NULL,
+                path TEXT NOT NULL,
+                threat_name TEXT NOT NULL,
+                verdict TEXT NOT NULL,
+                action TEXT NOT NULL);
             """);
     }
 
@@ -111,6 +118,31 @@ public sealed class AgentStore : IDisposable
              ("$o", report.ObjectsScanned),
              ("$th", report.Results.Count(r => r.Verdict is Native.Verdict.Malicious or Native.Verdict.Suspicious)),
              ("$e", report.Results.Count(r => r.Verdict == Native.Verdict.Error)), ("$j", reportJson));
+
+    public sealed record Detection(DateTimeOffset DetectedAt, string Path, string ThreatName, string Verdict, string Action);
+
+    public void RecordDetection(string path, string threatName, string verdict, string action) =>
+        Exec("INSERT INTO detections(detected_at,path,threat_name,verdict,action) VALUES($d,$p,$t,$v,$a); " +
+             "DELETE FROM detections WHERE id NOT IN (SELECT id FROM detections ORDER BY id DESC LIMIT 500)",
+             ("$d", DateTimeOffset.UtcNow.ToString("O")), ("$p", path), ("$t", threatName), ("$v", verdict), ("$a", action));
+
+    public IReadOnlyList<Detection> RecentDetections(int max)
+    {
+        lock (_gate)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "SELECT detected_at,path,threat_name,verdict,action FROM detections ORDER BY id DESC LIMIT $m";
+            cmd.Parameters.AddWithValue("$m", max);
+            using var rd = cmd.ExecuteReader();
+            var list = new List<Detection>();
+            while (rd.Read())
+                list.Add(new Detection(DateTimeOffset.Parse(rd.GetString(0), System.Globalization.CultureInfo.InvariantCulture),
+                    rd.GetString(1), rd.GetString(2), rd.GetString(3), rd.GetString(4)));
+            return list;
+        }
+    }
+
+    public long DetectionCount() => Scalar<long>("SELECT COUNT(*) FROM detections");
 
     public DateTimeOffset? LastScanFinished(string scanType)
     {

@@ -36,13 +36,18 @@ jobs:
               Write-Host "::error title=$($r.testName)::$msg"
             }
           }
-      - name: Publish self-contained agent (includes the native engine)
-        run: dotnet publish agents/windows/src/Cyberfort.Agent.Service -c Release -r win-x64 --self-contained -o publish
-      - name: Build MSI (version from a vX.Y.Z tag, else 0.1.0)
+      - name: Version (from a vX.Y.Z tag, else 0.1.0)
         shell: pwsh
         run: |
           $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.1.0' }
-          dotnet build agents/windows/installer/Cyberfort.Agent.Installer.wixproj -c Release "-p:PublishDir=$env:GITHUB_WORKSPACE\publish" "-p:ProductVersion=$v" -o msi
+          "VERSION=$v" >> $env:GITHUB_ENV
+      - name: Publish self-contained agent and tray app (includes the native engine)
+        run: |
+          dotnet publish agents/windows/src/Cyberfort.Agent.Service -c Release -r win-x64 --self-contained -p:Version=${{ env.VERSION }} -o publish
+          dotnet publish agents/windows/src/Cyberfort.Tray -c Release -r win-x64 --self-contained -p:Version=${{ env.VERSION }} -o publish
+      - name: Build MSI
+        shell: pwsh
+        run: dotnet build agents/windows/installer/Cyberfort.Agent.Installer.wixproj -c Release "-p:PublishDir=$env:GITHUB_WORKSPACE\publish" "-p:ProductVersion=$env:VERSION" -o msi
       - name: Sign MSI (only when a code-signing certificate is configured)
         if: env.HAS_CODESIGN == 'true'
         env:
@@ -62,3 +67,59 @@ jobs:
         with:
           name: cyberfort-agent-msi-x64
           path: msi/*.msi
+
+      # ---- Consumer edition: CyberfortSetup-<version>.exe for the public website ----
+      - name: Consumer configuration
+        shell: pwsh
+        env:
+          PUBLIC_URL: ${{ vars.CYBERFORT_PUBLIC_URL }}
+          CONTENT_KEYS: ${{ vars.CYBERFORT_CONTENT_PUBLIC_KEYS }}
+        run: |
+          New-Item -ItemType Directory publish-consumer | Out-Null
+          Copy-Item publish\* publish-consumer -Recurse
+          if ($env:PUBLIC_URL -and $env:CONTENT_KEYS) {
+            $url = $env:PUBLIC_URL; $keys = $env:CONTENT_KEYS
+          } elseif ($env:GITHUB_REF_TYPE -eq 'tag') {
+            Write-Host '::error::Set repository variables CYBERFORT_PUBLIC_URL and CYBERFORT_CONTENT_PUBLIC_KEYS before tagging a release'
+            exit 1
+          } else {
+            # Dry run: unreachable backend and the test content key (the service runs on its local trial).
+            $url = 'https://cyberfort.invalid'
+            $k = (Get-Content agents/windows/tests/Cyberfort.Agent.Tests/fixtures/test-key.pub -Raw).Trim()
+            $keys = "{`"test`": `"$k`"}"
+          }
+          "SITE_URL=$url" >> $env:GITHUB_ENV
+          agents/windows/setup/consumer-config.ps1 -PublishDir publish-consumer -BackendUrl $url -TrustedKeysJson $keys -SiteUrl $url
+      - name: Build consumer MSI
+        shell: pwsh
+        run: dotnet build agents/windows/installer/Cyberfort.Agent.Installer.wixproj -c Release "-p:PublishDir=$env:GITHUB_WORKSPACE\publish-consumer" "-p:ProductVersion=$env:VERSION" -p:Edition=Consumer -o msi-consumer
+      - name: Sign consumer MSI
+        if: env.HAS_CODESIGN == 'true'
+        env:
+          CODESIGN_PFX_B64: ${{ secrets.WINDOWS_CODESIGN_PFX_B64 }}
+          CODESIGN_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PASSWORD }}
+        shell: pwsh
+        run: agents/windows/setup/sign.ps1 (Get-ChildItem msi-consumer\*.msi).FullName
+      - name: Build CyberfortSetup.exe
+        shell: pwsh
+        run: dotnet build agents/windows/setup/Cyberfort.Setup.wixproj -c Release "-p:MsiPath=$((Get-ChildItem msi-consumer\*.msi).FullName)" "-p:ProductVersion=$env:VERSION" "-p:SiteUrl=$env:SITE_URL" -o setup
+      - name: Sign CyberfortSetup.exe (bootstrapper engine, then bundle)
+        if: env.HAS_CODESIGN == 'true'
+        env:
+          CODESIGN_PFX_B64: ${{ secrets.WINDOWS_CODESIGN_PFX_B64 }}
+          CODESIGN_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PASSWORD }}
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          $exe = (Get-ChildItem setup\CyberfortSetup-*.exe).FullName
+          wix burn detach $exe -engine engine.exe
+          agents/windows/setup/sign.ps1 engine.exe
+          wix burn reattach $exe -engine engine.exe -o $exe
+          agents/windows/setup/sign.ps1 $exe
+      - name: Install with CyberfortSetup.exe, check the consumer install, uninstall
+        shell: pwsh
+        run: agents/windows/setup/smoke-test.ps1 -Setup (Get-ChildItem setup\CyberfortSetup-*.exe).FullName
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cyberfort-setup-x64
+          path: setup/CyberfortSetup-*.exe

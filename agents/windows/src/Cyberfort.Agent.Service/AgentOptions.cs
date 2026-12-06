@@ -17,4 +17,12 @@ public sealed class AgentOptions
     public bool AutoQuarantine { get; set; } = true;
     public double AutoQuarantineMinConfidence { get; set; } = 0.9;
     public List<string> Exclusions { get; set; } = [];
+    /// <summary>Consumer edition: self-enrol with a free trial (no enrolment token) and require a licence after it.</summary>
+    public bool ConsumerMode { get; set; }
+    /// <summary>Trial length used before the first contact with the backend (the server's value wins after).</summary>
+    public int TrialDays { get; set; } = 14;
+    /// <summary>Public website (download, buy, help); shown by the tray app.</summary>
+    public string SiteUrl { get; set; } = "";
+    public string ProductName { get; set; } = "CYBERFORT";
+    public int ContentCheckMinutes { get; set; } = 360;
 }

@@ -56,6 +56,9 @@ public sealed class ScanService(ScanEngine engine, QuarantineVault vault, AgentS
         if (actions.Count > 0)
         {
             store.Enqueue("events", EventsJson(outcome).ToJsonString());
+            foreach (var a in actions)
+                store.RecordDetection(a.Result.Path, a.Result.Primary?.ThreatName ?? "unknown",
+                    a.Result.Verdict.ToString().ToLowerInvariant(), a.ActionTaken);
         }
         log.LogInformation("Scan {Id} ({Type}) finished: {Scanned} objects, {Detections} detections, {Errors} errors",
             id, type, scanned, actions.Count, results.Count(r => r.Verdict == Verdict.Error));

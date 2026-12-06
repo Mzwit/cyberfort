@@ -1,0 +1,18 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <!--
+    CyberfortSetup-<version>.exe: the one-file installer people download from the website. It wraps the
+    consumer MSI in WiX's standard bootstrapper UI (licence link, progress, "Launch" at the end).
+    Build: dotnet build -c Release -p:MsiPath=<consumer msi> -p:ProductVersion=x.y.z -p:SiteUrl=https://...
+  -->
+  <PropertyGroup>
+    <OutputType>Bundle</OutputType>
+    <ProductVersion Condition="'$(ProductVersion)' == ''">0.1.0</ProductVersion>
+    <SiteUrl Condition="'$(SiteUrl)' == ''">https://cyberfort.invalid</SiteUrl>
+    <OutputName>CyberfortSetup-$(ProductVersion)</OutputName>
+    <DefineConstants>ProductVersion=$(ProductVersion);MsiPath=$(MsiPath);SiteUrl=$(SiteUrl)</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Bal.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+  </ItemGroup>
+</Project>

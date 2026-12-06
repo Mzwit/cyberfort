@@ -1,6 +1,8 @@
 using System.Runtime.Versioning;
 using System.Text.Json;
+using System.Collections.Concurrent;
 using Cyberfort.Agent.Core.Backend;
+using Cyberfort.Agent.Core.Licensing;
 using Cyberfort.Agent.Core.Native;
 using Cyberfort.Agent.Core.Scanning;
 using Cyberfort.Agent.Core.Security;
@@ -23,10 +25,19 @@ public sealed class AgentRuntime : IDisposable
     public DateTimeOffset InstalledAt { get; }
     private readonly ProtectedSecretFile _credentialFile;
     private readonly HttpClient? _http;
+    private readonly ILogger<AgentRuntime> _log;
+    public string ContentDirectory { get; }
+    /// <summary>Installed version per content component.</summary>
+    public ConcurrentDictionary<string, long> ContentVersions { get; } = new(StringComparer.Ordinal);
+    /// <summary>Set by the pipe server or after a licence change to make the sync worker run now.</summary>
+    public SemaphoreSlim SyncNow { get; } = new(0, 1);
+    private int _scanRunning;
+    public bool ScanRunning => Volatile.Read(ref _scanRunning) == 1;
 
     public AgentRuntime(IOptions<AgentOptions> options, ILogger<ScanService> scanLog, ILogger<AgentRuntime> log)
     {
         Options = options.Value;
+        _log = log;
         if (Options.TrustedKeys.Count == 0)
             throw new InvalidOperationException("No trusted content-signing keys configured (Agent:TrustedKeys).");
         Directory.CreateDirectory(Options.DataDirectory);
@@ -35,7 +46,7 @@ public sealed class AgentRuntime : IDisposable
         Store.SetSetting("installed_at", InstalledAt.ToString("O"));
 
         Engine = new ScanEngine(Options.TrustedKeys, new EngineOptions(Exclusions: Options.Exclusions));
-        var contentDir = Path.Combine(Options.DataDirectory, "content");
+        var contentDir = ContentDirectory = Path.Combine(Options.DataDirectory, "content");
         foreach (var component in new[] { "signatures", "yara", "ml_model" })
         {
             var pkg = Path.Combine(contentDir, component + ".pkg");
@@ -47,6 +58,7 @@ public sealed class AgentRuntime : IDisposable
             try
             {
                 var v = Engine.LoadPackage(component, File.ReadAllBytes(pkg));
+                ContentVersions[component] = v;
                 log.LogInformation("Loaded {Component} v{Version}", component, v);
             }
             catch (ScanEngineException e)
@@ -74,6 +86,61 @@ public sealed class AgentRuntime : IDisposable
             _deviceKey = CngDeviceKey.Open();
             Backend = new BackendClient(_http, Credentials, _deviceKey);
         }
+    }
+
+    /// <summary>Last entitlement from the backend; before the first contact a consumer install runs a local trial.</summary>
+    public EntitlementInfo Entitlement
+    {
+        get
+        {
+            var e = EntitlementInfo.FromJson(Store.GetSetting("entitlement_json"));
+            if (e is not null) return e;
+            return Options.ConsumerMode ? EntitlementInfo.LocalTrial(InstalledAt, Options.TrialDays) : new EntitlementInfo("managed", true);
+        }
+    }
+
+    public void SaveEntitlement(EntitlementInfo e)
+    {
+        var before = Entitlement;
+        Store.SetSetting("entitlement_json", e.ToJson());
+        if (before.State != e.State)
+        {
+            _log.LogInformation("Entitlement changed: {Before} -> {After}", before.State, e.State);
+            Store.Enqueue("events", EventJson("licence.state", e.IsProtectedAt(DateTimeOffset.UtcNow) ? "info" : "medium",
+                $"Protection state {before.State} -> {e.State}"));
+        }
+    }
+
+    /// <summary>Whether scanning and real-time protection should run (trial or licence valid, or managed).</summary>
+    public bool IsProtected => Entitlement.IsProtectedAt(DateTimeOffset.UtcNow);
+
+    /// <summary>Verifies (signature, anti-rollback) and installs a content package, then keeps it on disk.</summary>
+    public long InstallPackage(string component, byte[] package)
+    {
+        var v = Engine.LoadPackage(component, package);
+        Directory.CreateDirectory(ContentDirectory);
+        var target = Path.Combine(ContentDirectory, component + ".pkg");
+        var tmp = target + ".tmp";
+        File.WriteAllBytes(tmp, package);
+        File.Move(tmp, target, overwrite: true);
+        ContentVersions[component] = v;
+        return v;
+    }
+
+    /// <summary>Runs a quick or full scan in the background; only one scheduled or user-requested scan at a time.</summary>
+    public async Task<ScanOutcome?> RunScanAsync(ScanType type, CancellationToken ct)
+    {
+        if (Interlocked.CompareExchange(ref _scanRunning, 1, 0) != 0) return null;
+        try
+        {
+            return await Task.Run(() => Scanner.Scan(type, type == ScanType.Full ? ScanTargets.Full() : ScanTargets.Quick()), ct);
+        }
+        finally { Volatile.Write(ref _scanRunning, 0); }
+    }
+
+    public void RequestSync()
+    {
+        try { SyncNow.Release(); } catch (SemaphoreFullException) { }
     }
 
     public DeviceCredentials? Credentials()

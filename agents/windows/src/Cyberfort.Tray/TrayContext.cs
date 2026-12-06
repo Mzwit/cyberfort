@@ -1,0 +1,179 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+
+namespace Cyberfort.Tray;
+
+/// <summary>Notification-area icon, its menu, notifications, and the status window.</summary>
+internal sealed class TrayContext : ApplicationContext
+{
+    private readonly NotifyIcon _icon;
+    private readonly ToolStripMenuItem _header = new() { Enabled = false };
+    private readonly ToolStripMenuItem _quick, _full, _licence, _buy;
+    private readonly System.Windows.Forms.Timer _timer = new();
+    private readonly EventWaitHandle _openEvent;
+    private readonly RegisteredWaitHandle _openWait;
+    private readonly SynchronizationContext _ui;
+    private StatusForm? _form;
+    private JsonObject _status = new() { ["ok"] = false, ["offline"] = true };
+    private TrayState _state = TrayState.Offline;
+    private long? _lastDetections;
+    private DateOnly _lastReminder;
+    private bool _busy;
+
+    public TrayContext(bool showWindow)
+    {
+        _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+        _quick = new ToolStripMenuItem("Quick scan", null, async (_, _) => await ScanAsync(false));
+        _full = new ToolStripMenuItem("Full scan", null, async (_, _) => await ScanAsync(true));
+        _licence = new ToolStripMenuItem("Enter licence key…", null, (_, _) => ShowLicence());
+        _buy = new ToolStripMenuItem("Buy a licence", null, (_, _) => OpenUrl(_status.Str("buy_url")));
+        var menu = new ContextMenuStrip();
+        menu.Items.AddRange([
+            _header, new ToolStripSeparator(),
+            new ToolStripMenuItem("Open CYBERFORT", null, (_, _) => ShowWindow()) { Font = new Font(SystemFonts.MenuFont!, FontStyle.Bold) },
+            _quick, _full, new ToolStripSeparator(), _licence, _buy,
+            new ToolStripSeparator(), new ToolStripMenuItem("Hide icon until next sign-in", null, (_, _) => ExitThread()),
+        ]);
+        _icon = new NotifyIcon { Icon = Icons.TrayIcon(_state), Text = "CYBERFORT", Visible = true, ContextMenuStrip = menu };
+        _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowWindow(); };
+        _icon.BalloonTipClicked += (_, _) => ShowWindow();
+
+        _openEvent = new EventWaitHandle(false, EventResetMode.AutoReset, AgentClient.OpenEventName);
+        _openWait = ThreadPool.RegisterWaitForSingleObject(_openEvent, (_, _) => _ui.Post(_ => ShowWindow(), null), null, -1, false);
+
+        _timer.Tick += async (_, _) => await RefreshAsync();
+        _timer.Interval = 2000;
+        _timer.Start();
+        if (showWindow) ShowWindow();
+    }
+
+    public async Task RefreshAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            _status = await AgentClient.StatusAsync();
+            Apply();
+        }
+        finally
+        {
+            _busy = false;
+            _timer.Interval = _form is { Visible: true } ? 3000 : 30000;
+        }
+    }
+
+    private void Apply()
+    {
+        var s = _status;
+        var offline = !s.Bool("ok");
+        var state = s.Str("state");
+        var days = s.Long("days_left");
+        _state = offline ? TrayState.Offline
+            : !s.Bool("protected") ? TrayState.Unprotected
+            : state == "trial" && days is <= 3 ? TrayState.Attention
+            : TrayState.Protected;
+        var old = _icon.Icon;
+        _icon.Icon = Icons.TrayIcon(_state);
+        old?.Dispose();
+        var headline = Headline(s);
+        _icon.Text = ("CYBERFORT: " + headline)[..Math.Min(63, ("CYBERFORT: " + headline).Length)];
+        _header.Text = headline;
+        var canScan = !offline && s.Bool("protected") && !s.Bool("scan_running");
+        _quick.Enabled = _full.Enabled = canScan;
+        _licence.Enabled = !offline;
+        _buy.Visible = !string.IsNullOrEmpty(s.Str("buy_url")) && state != "licensed" && state != "managed";
+        _form?.Render(s, _state, headline);
+        Notify(s, days);
+    }
+
+    public static string Headline(JsonObject s)
+    {
+        if (!s.Bool("ok")) return s.Str("message") ?? "Service not running";
+        var days = s.Long("days_left");
+        return s.Str("state") switch
+        {
+            "expired" => "Trial ended: protection is off",
+            "trial" => days == 1 ? "Free trial: 1 day left" : $"Free trial: {days} days left",
+            "licensed" => days is <= 14 ? $"Protected (licence ends in {days} days)" : "You're protected",
+            _ => "You're protected",
+        };
+    }
+
+    private void Notify(JsonObject s, long? days)
+    {
+        var count = s.Long("detection_count");
+        if (count is not null && _lastDetections is not null && count > _lastDetections
+            && s["recent_detections"] is JsonArray { Count: > 0 } arr && arr[0] is JsonObject d)
+        {
+            var quarantined = d.Str("action") == "quarantined";
+            _icon.ShowBalloonTip(8000, quarantined ? "Threat quarantined" : "Threat found",
+                $"{d.Str("threat_name")}\n{Path.GetFileName(d.Str("path"))}", ToolTipIcon.Warning);
+        }
+        if (count is not null) _lastDetections = count;
+
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        if (_lastReminder == today || !s.Bool("ok")) return;
+        if (s.Str("state") == "expired")
+        {
+            _lastReminder = today;
+            _icon.ShowBalloonTip(10000, "Your CYBERFORT trial has ended",
+                "Real-time protection and updates are paused. Enter a licence key to turn them back on.", ToolTipIcon.Warning);
+        }
+        else if (s.Str("state") == "trial" && days is <= 3)
+        {
+            _lastReminder = today;
+            _icon.ShowBalloonTip(8000, "Your free trial ends soon",
+                days <= 1 ? "Your trial ends within a day. Buy a licence to stay protected." : $"{days} days left. Buy a licence to stay protected.",
+                ToolTipIcon.Info);
+        }
+    }
+
+    public void ShowWindow()
+    {
+        if (_form is null || _form.IsDisposed)
+        {
+            _form = new StatusForm(this);
+            _form.FormClosed += (_, _) => _form = null;
+        }
+        _form.Render(_status, _state, Headline(_status));
+        _form.Show();
+        if (_form.WindowState == FormWindowState.Minimized) _form.WindowState = FormWindowState.Normal;
+        _form.Activate();
+        _timer.Interval = 500;
+    }
+
+    public async Task ScanAsync(bool full)
+    {
+        var r = await AgentClient.ScanAsync(full);
+        _icon.ShowBalloonTip(4000, r.Bool("ok") ? "Scan started" : "Couldn't start the scan",
+            r.Str("message") ?? "", r.Bool("ok") ? ToolTipIcon.Info : ToolTipIcon.Warning);
+        await RefreshAsync();
+    }
+
+    public void ShowLicence()
+    {
+        using var dlg = new LicenceForm(_status.Str("buy_url"));
+        if (dlg.ShowDialog(_form) == DialogResult.OK) _ = RefreshAsync();
+    }
+
+    public static void OpenUrl(string? url)
+    {
+        if (url is null || !Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps) return;
+        Process.Start(new ProcessStartInfo(u.ToString()) { UseShellExecute = true });
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _openWait.Unregister(null);
+            _openEvent.Dispose();
+            _timer.Dispose();
+            _icon.Visible = false;
+            _icon.Dispose();
+            _form?.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}

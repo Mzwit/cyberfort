@@ -8,6 +8,10 @@
     - Creates %ProgramData%\CYBERFORT readable/writable only by SYSTEM and Administrators.
     - appsettings.json is never overwritten on upgrade, so configuration survives updates.
     - Does not install or load the kernel minifilter (it is unsigned and not shipped).
+    - Installs the tray app (status, scans, licence key) with a Start menu shortcut and starts it at sign-in.
+    - Consumer edition (built with -p:Edition=Consumer, publish folder contains consumer.json with the
+      backend URL and content keys): the service starts at install, registers the computer and starts
+      the free trial.
   -->
   <Package Name="CYBERFORT Endpoint Agent" Manufacturer="CYBERFORT" Version="$(ProductVersion)"
            UpgradeCode="6C0F4E7B-1D9A-4C55-9C3E-2B7A51E0C8A1" Scope="perMachine" Compressed="yes">
@@ -27,6 +31,7 @@
     <ComponentGroup Id="AgentFiles" Directory="INSTALLFOLDER">
       <Files Include="$(PublishDir)\**">
         <Exclude Files="$(PublishDir)\CyberfortAgent.exe" />
+        <Exclude Files="$(PublishDir)\CyberfortTray.exe" />
         <Exclude Files="$(PublishDir)\appsettings.json" />
         <Exclude Files="$(PublishDir)\appsettings.Development.json" />
         <Exclude Files="$(PublishDir)\**\*.pdb" />
@@ -43,6 +48,23 @@
         <ServiceControl Id="CyberfortSvcControl" Name="CyberfortSvc" Stop="both" Remove="uninstall" Wait="yes" />
       </Component>
 
+      <Component Id="TrayExe" Guid="5B2E8F31-6C4D-4A9E-9F17-3D8C2A6E4B90">
+        <File Id="CyberfortTrayExe" Source="$(PublishDir)\CyberfortTray.exe" KeyPath="yes" />
+        <!-- Start the tray app at every user sign-in. -->
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run" Name="CYBERFORT"
+                       Type="string" Value="&quot;[#CyberfortTrayExe]&quot;" />
+        <!-- Close a running tray app on upgrade/uninstall so its files are not in use. -->
+        <util:CloseApplication Id="CloseTray" Target="CyberfortTray.exe" CloseMessage="yes" RebootPrompt="no" />
+      </Component>
+
+<?ifdef Consumer ?>
+      <Component Id="ConsumerStart" Guid="8E4A1C67-2F3B-4D58-A0C9-6B7D1E2F3A45">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\CYBERFORT\Agent" Name="Edition" Type="string" Value="consumer" KeyPath="yes" />
+        <!-- Consumer installs are fully configured: start protection straight away. -->
+        <ServiceControl Id="CyberfortSvcStart" Name="CyberfortSvc" Start="install" Wait="no" />
+      </Component>
+<?endif ?>
+
       <Component Id="AppSettings" Guid="A4D1C9F2-5B6E-4E77-9C21-0F3B8D2E6C55" NeverOverwrite="yes">
         <File Id="AppSettingsJson" Source="$(PublishDir)\appsettings.json" KeyPath="yes" />
       </Component>
@@ -55,9 +77,21 @@
       </CreateFolder>
     </Component>
 
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="C7D2A9E4-1B6F-4E83-9A5C-2F0E8B7D6A13">
+        <Shortcut Id="TrayShortcut" Name="CYBERFORT" Description="Protection status, scans and licence"
+                  Target="[INSTALLFOLDER]CyberfortTray.exe" Arguments="--show" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKLM" Key="SOFTWARE\CYBERFORT\Agent" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Icon Id="ShieldIcon" SourceFile="..\src\Cyberfort.Tray\shield.ico" />
+    <Property Id="ARPPRODUCTICON" Value="ShieldIcon" />
+
     <Feature Id="Main" Title="CYBERFORT Endpoint Agent" Level="1">
       <ComponentGroupRef Id="AgentFiles" />
       <ComponentRef Id="DataFolder" />
+      <ComponentRef Id="StartMenuShortcut" />
     </Feature>
   </Package>
 </Wix>

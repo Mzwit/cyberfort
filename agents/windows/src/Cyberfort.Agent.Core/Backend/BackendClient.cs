@@ -16,7 +16,16 @@ public sealed record EnrollRequest(
     string? OsBuild, string? Architecture, string AgentVersion, string? HardwareFingerprint = null,
     string? DevicePublicKey = null);
 
-public sealed record HeartbeatResponse(DateTimeOffset ServerTime, Guid? PolicyId, int? PolicyVersion);
+public sealed record ConsumerEnrollRequest(
+    string Platform, string Hostname, string OsName, string OsVersion, string? OsBuild, string? Architecture,
+    string AgentVersion, string HardwareFingerprint, string? DevicePublicKey = null);
+
+public sealed record HeartbeatResponse(DateTimeOffset ServerTime, Guid? PolicyId, int? PolicyVersion,
+    Licensing.EntitlementInfo? Entitlement = null);
+
+/// <summary>A signed content package offered by GET /agent/content.</summary>
+public sealed record ContentPackage(string Component, string Channel, long Version, string ArtifactUrl, string Sha256,
+    long SizeBytes, string SigningKeyId);
 
 public sealed class BackendException(HttpStatusCode status, string message) : Exception(message)
 {
@@ -61,6 +70,57 @@ public sealed class BackendClient : IDisposable
         using var r = await _http.PostAsync("api/v1/agent/enroll", JsonBody(req), ct);
         if (!r.IsSuccessStatusCode) throw await Fail(r, ct);
         return (await r.Content.ReadFromJsonAsync<DeviceCredentials>(Json.Options, ct))!;
+    }
+
+    /// <summary>Consumer self-enrolment (public download): starts the free trial on the server.</summary>
+    public async Task<DeviceCredentials> EnrollConsumerAsync(ConsumerEnrollRequest req, CancellationToken ct = default)
+    {
+        using var r = await _http.PostAsync("api/v1/agent/enroll-consumer", JsonBody(req), ct);
+        if (!r.IsSuccessStatusCode) throw await Fail(r, ct);
+        return (await r.Content.ReadFromJsonAsync<DeviceCredentials>(Json.Options, ct))!;
+    }
+
+    public async Task<Licensing.EntitlementInfo> GetEntitlementAsync(CancellationToken ct = default) =>
+        JsonSerializer.Deserialize<Licensing.EntitlementInfo>(
+            await SendAsync(HttpMethod.Get, "api/v1/agent/entitlement", null, ct), Json.Options)!;
+
+    /// <summary>Activates a licence key on this device. 409 = seats in use, 422 = unknown/expired/revoked key.</summary>
+    public async Task<Licensing.EntitlementInfo> ActivateLicenceAsync(string key, CancellationToken ct = default) =>
+        JsonSerializer.Deserialize<Licensing.EntitlementInfo>(
+            await SendAsync(HttpMethod.Post, "api/v1/agent/licence",
+                JsonSerializer.Serialize(new { licence_key = key }, Json.Options), ct), Json.Options)!;
+
+    public async Task<IReadOnlyList<ContentPackage>> GetContentAsync(CancellationToken ct = default) =>
+        JsonSerializer.Deserialize<List<ContentPackage>>(
+            await SendAsync(HttpMethod.Get, "api/v1/agent/content", null, ct), Json.Options) ?? [];
+
+    /// <summary>
+    /// Downloads a package artifact (the backend may redirect to a short-lived storage URL; the bearer
+    /// token is not forwarded across hosts). Size and SHA-256 are checked against the offer; the
+    /// signature is checked by the engine when the package is loaded.
+    /// </summary>
+    public async Task<byte[]> DownloadPackageAsync(ContentPackage p, CancellationToken ct = default)
+    {
+        const long maxBytes = 256L * 1024 * 1024;
+        if (p.SizeBytes <= 0 || p.SizeBytes > maxBytes) throw new BackendException(HttpStatusCode.UnprocessableContent, "package size out of range");
+        var url = new Uri(_http.BaseAddress!, p.ArtifactUrl);
+        if (url.Scheme != Uri.UriSchemeHttps && url.Host != _http.BaseAddress!.Host)
+            throw new BackendException(HttpStatusCode.UnprocessableContent, "package URL must be https");
+        for (var attempt = 0; ; attempt++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            if (url.Host == _http.BaseAddress!.Host)
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await TokenAsync(ct, force: attempt > 0));
+            using var r = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (r.StatusCode == HttpStatusCode.Unauthorized && attempt == 0) continue;
+            if (!r.IsSuccessStatusCode) throw await Fail(r, ct);
+            var data = await r.Content.ReadAsByteArrayAsync(ct);
+            if (data.LongLength != p.SizeBytes) throw new BackendException(HttpStatusCode.UnprocessableContent, "package size mismatch");
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(data));
+            if (!string.Equals(hash, p.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new BackendException(HttpStatusCode.UnprocessableContent, "package hash mismatch");
+            return data;
+        }
     }
 
     private async Task<string> TokenAsync(CancellationToken ct, bool force = false)

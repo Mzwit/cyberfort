@@ -83,12 +83,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
-          pattern: "{cyberfort-agent-msi-x64,cyberfort-android-release,sbom-*}"
+          pattern: "{cyberfort-agent-msi-x64,cyberfort-setup-x64,cyberfort-android-release,sbom-*}"
           merge-multiple: true
       - name: Collect deliverables and checksums
         run: |
           mkdir -p out
-          find dist -type f \( -name '*.msi' -o -name '*.apk' -o -name '*.aab' -o -name '*.cdx.json' \) -exec cp {} out/ \;
+          find dist -type f \( -name 'CyberfortSetup-*.exe' -o -name '*.msi' -o -name '*.apk' -o -name '*.aab' -o -name '*.cdx.json' \) -exec cp {} out/ \;
           cp deploy/docker-compose.yml out/
           cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS
       - uses: actions/upload-artifact@v4
@@ -101,4 +101,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "$GITHUB_REF_NAME" out/* --draft --verify-tag --title "CYBERFORT $GITHUB_REF_NAME" \
-            --notes "Draft. See docs/operations/deployment.md. Check SHA256SUMS; unsigned artifacts are labelled in the build log."
+            --notes "Draft. Publishing this release makes CyberfortSetup-${GITHUB_REF_NAME#v}.exe the website download (/download/windows). See docs/operations/go-live.md. Check SHA256SUMS; unsigned artifacts are labelled in the build log."

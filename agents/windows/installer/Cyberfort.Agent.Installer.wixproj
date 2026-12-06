@@ -9,6 +9,9 @@
     <ProductVersion Condition="'$(ProductVersion)' == ''">0.1.0</ProductVersion>
     <PublishDir Condition="'$(PublishDir)' == ''">..\publish</PublishDir>
     <DefineConstants>ProductVersion=$(ProductVersion);PublishDir=$(PublishDir)</DefineConstants>
+    <!-- Edition=Consumer: start the service at install (publish folder must contain consumer.json). -->
+    <OutputName Condition="'$(Edition)' == 'Consumer'">cyberfort-consumer-$(ProductVersion)-x64</OutputName>
+    <DefineConstants Condition="'$(Edition)' == 'Consumer'">$(DefineConstants);Consumer=1</DefineConstants>
     <SuppressIces>ICE61</SuppressIces>
   </PropertyGroup>
   <ItemGroup>
