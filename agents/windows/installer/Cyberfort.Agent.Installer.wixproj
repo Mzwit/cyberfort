@@ -10,6 +10,7 @@
     <PublishDir Condition="'$(PublishDir)' == ''">..\publish</PublishDir>
     <DefineConstants>ProductVersion=$(ProductVersion);PublishDir=$(PublishDir)</DefineConstants>
     <!-- Edition=Consumer: start the service at install (publish folder must contain consumer.json). -->
+    <!-- Build the consumer MSI with its own IntermediateOutputPath (see windows-agent-ci.yml). -->
     <OutputName Condition="'$(Edition)' == 'Consumer'">cyberfort-consumer-$(ProductVersion)-x64</OutputName>
     <DefineConstants Condition="'$(Edition)' == 'Consumer'">$(DefineConstants);Consumer=1</DefineConstants>
     <!-- ICE38/43/57: per-machine package, so the Start menu shortcut goes to the all-users menu; the

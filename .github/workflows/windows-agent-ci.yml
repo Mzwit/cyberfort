@@ -92,7 +92,7 @@ jobs:
           agents/windows/setup/consumer-config.ps1 -PublishDir publish-consumer -BackendUrl $url -TrustedKeysJson $keys -SiteUrl $url
       - name: Build consumer MSI
         shell: pwsh
-        run: dotnet build agents/windows/installer/Cyberfort.Agent.Installer.wixproj -c Release "-p:PublishDir=$env:GITHUB_WORKSPACE\publish-consumer" "-p:ProductVersion=$env:VERSION" -p:Edition=Consumer -o msi-consumer
+        run: dotnet build agents/windows/installer/Cyberfort.Agent.Installer.wixproj -c Release "-p:PublishDir=$env:GITHUB_WORKSPACE\publish-consumer" "-p:ProductVersion=$env:VERSION" -p:Edition=Consumer "-p:IntermediateOutputPath=$env:RUNNER_TEMP\obj-consumer\" -o msi-consumer
       - name: Sign consumer MSI
         if: env.HAS_CODESIGN == 'true'
         env:
