@@ -1,6 +1,9 @@
 # Installs the MSI on this (throwaway CI) machine, exercises the installed agent, then uninstalls it.
 param([Parameter(Mandatory)][string]$Msi, [Parameter(Mandatory)][string]$Fixtures)
 $ErrorActionPreference = 'Stop'
+# The scan step expects exit code 1 (threat found); do not turn native exit codes into exceptions.
+$PSNativeCommandUseErrorActionPreference = $false
+trap { Write-Host "::error::smoke test exception at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"; exit 1 }
 function Fail($m) { Write-Host "::error::$m"; exit 1 }
 function Msi($argList) {
   $p = Start-Process msiexec.exe -ArgumentList $argList -Wait -PassThru
