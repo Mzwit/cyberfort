@@ -32,6 +32,43 @@ services:
         value: "1"             # 512 MB free instance
       - key: CYBERFORT_ALLOW_SELF_REGISTRATION
         value: "false"
+      # Consumer edition: public website, free trial, licence keys (see docs/operations/go-live.md).
+      - key: CYBERFORT_CONSUMER_ORG_SLUG
+        value: cyberfort
+      - key: CYBERFORT_TRIAL_DAYS
+        value: "14"
+      - key: CYBERFORT_PUBLIC_URL
+        sync: false            # e.g. https://cyberfort.onrender.com
+      - key: CYBERFORT_SELLER_NAME
+        sync: false            # your legal or trading name, shown in the terms and refund policy
+      - key: CYBERFORT_SUPPORT_EMAIL
+        sync: false
+      - key: CYBERFORT_PRICE_LABEL
+        value: "$29.99 / year"
+      - key: CYBERFORT_DOWNLOAD_REPO
+        value: Mzwit/cyberfort
+      - key: CYBERFORT_DOWNLOAD_TOKEN
+        sync: false            # fine-grained GitHub token: this repository, Contents read-only
+      - key: CYBERFORT_PADDLE_ENVIRONMENT
+        value: sandbox         # switch to production once Paddle approves the account
+      - key: CYBERFORT_PADDLE_WEBHOOK_SECRET
+        sync: false
+      - key: CYBERFORT_PADDLE_API_KEY
+        sync: false
+      - key: CYBERFORT_PADDLE_CLIENT_TOKEN
+        sync: false
+      - key: CYBERFORT_PADDLE_PRICE_ID
+        sync: false
+      - key: CYBERFORT_SMTP_HOST
+        sync: false            # e.g. smtp-relay.brevo.com
+      - key: CYBERFORT_SMTP_USERNAME
+        sync: false
+      - key: CYBERFORT_SMTP_PASSWORD
+        sync: false
+      - key: CYBERFORT_SMTP_FROM
+        sync: false            # e.g. "CYBERFORT <licences@yourdomain.com>"
+      - key: CYBERFORT_CONTENT_PUBLIC_KEYS
+        sync: false            # {"cf-content-1": "<hex public key>"}, printed by the key setup step
       # First owner account, created once on first start (no shell on the free plan). Delete both after
       # your first sign-in.
       - key: CYBERFORT_BOOTSTRAP_EMAIL

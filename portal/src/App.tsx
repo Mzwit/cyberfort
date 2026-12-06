@@ -10,6 +10,7 @@ import { DeviceDetail } from "./pages/DeviceDetail";
 import { Devices } from "./pages/Devices";
 import { Enrollment } from "./pages/Enrollment";
 import { Events } from "./pages/Events";
+import { Licences } from "./pages/Licences";
 import { Login } from "./pages/Login";
 import { Notifications } from "./pages/Notifications";
 import { Overview } from "./pages/Overview";
@@ -42,6 +43,7 @@ export function App() {
         <Route path="account" element={<Account />} />
         <Route path="admin/users" element={<Guard perm="users:read"><Users /></Guard>} />
         <Route path="admin/enrollment" element={<Guard perm="devices:enroll"><Enrollment /></Guard>} />
+        <Route path="admin/licences" element={<Guard perm="licences:manage"><Licences /></Guard>} />
         <Route path="admin/policies" element={<Guard perm="policies:manage"><Policies /></Guard>} />
         <Route path="admin/content" element={<Guard perm="audit:read"><Content /></Guard>} />
         <Route path="admin/audit" element={<Guard perm="audit:read"><Audit /></Guard>} />

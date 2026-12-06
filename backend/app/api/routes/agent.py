@@ -23,12 +23,14 @@ from app.models import (
     SecurityEvent,
 )
 from app.schemas.common import (
+    ConsumerEnrollRequest,
     DeviceBindKeyRequest,
     DeviceBindKeyResponse,
     DeviceEnrollRequest,
     DeviceEnrollResponse,
     DeviceTokenRequest,
     DeviceTokenResponse,
+    EntitlementOut,
     EventBatch,
     HeartbeatRequest,
     HeartbeatResponse,
@@ -38,12 +40,13 @@ from app.schemas.common import (
     IntegrityVerdictOut,
     InventoryResult,
     InventoryUpload,
+    LicenceActivateRequest,
     NetworkEventBatch,
     PolicyOut,
     ScanReport,
     ScanSessionOut,
 )
-from app.services import audit, device_binding
+from app.services import audit, device_binding, licensing
 from app.services.auth import credential_epoch
 from app.services.inventory import replace_snapshot
 
@@ -103,6 +106,76 @@ def enroll(body: DeviceEnrollRequest, db: DB, request: Request):
                           "key_bound": binding_key is not None})
     db.commit()
     return DeviceEnrollResponse(device_id=device.id, device_secret=secret, organisation_id=device.organisation_id)
+
+
+@router.post("/enroll-consumer", response_model=DeviceEnrollResponse, status_code=201,
+             dependencies=[rate_limit("consumer_enroll", "rate_limit_consumer_enroll")])
+def enroll_consumer(body: ConsumerEnrollRequest, db: DB, request: Request):
+    """Self-enrolment for the public download: no enrolment token, starts the free trial. Enabled only
+    when CYBERFORT_CONSUMER_ORG_SLUG names an organisation."""
+    org = licensing.consumer_org(db)
+    if org is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Self-enrolment is not enabled on this server")
+    binding_key = None
+    if body.device_public_key is not None:
+        try:
+            binding_key = device_binding.normalise_public_key(body.device_public_key)
+        except device_binding.BindingError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"device_public_key rejected: {exc.reason}") from exc
+    elif get_settings().device_binding_required:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "This deployment requires a device-bound key (device_public_key)")
+    now = datetime.now(UTC)
+    ip = client_ip(request)
+    trial_end, lic = licensing.trial_end_for(db, org.id, body.hardware_fingerprint, now)
+    platform = db.execute(select(DevicePlatform).where(DevicePlatform.code == body.platform)).scalar_one()
+    secret = new_secret()
+    device = Device(
+        organisation_id=org.id, platform_id=platform.id, hostname=body.hostname, os_name=body.os_name,
+        os_version=body.os_version, os_build=body.os_build, architecture=body.architecture,
+        agent_version=body.agent_version, hardware_fingerprint=body.hardware_fingerprint,
+        credential_hash=hash_secret(secret), status="active", last_seen_at=now, last_ip=ip,
+        binding_public_key=binding_key, trial_ends_at=trial_end,
+    )
+    db.add(device)
+    db.flush()
+    if lic is not None:
+        # Reinstall on a computer that already had a licence: move it to this device record.
+        for old in db.scalars(select(Device).where(Device.licence_id == lic.id,
+                                                   Device.hardware_fingerprint == body.hardware_fingerprint)):
+            old.licence_id = None
+        device.licence_id = lic.id
+    audit.record(db, action="device.enroll_consumer", actor_type="device", actor_id=device.id,
+                 organisation_id=org.id, target_type="device", target_id=device.id, ip=ip,
+                 details={"platform": body.platform, "hostname": body.hostname, "trial_ends_at": trial_end.isoformat(),
+                          "licence_carried": lic is not None, "key_bound": binding_key is not None})
+    db.commit()
+    return DeviceEnrollResponse(device_id=device.id, device_secret=secret, organisation_id=org.id)
+
+
+@router.get("/entitlement", response_model=EntitlementOut)
+def get_entitlement(device: CurrentDevice, db: DB):
+    return EntitlementOut(**licensing.entitlement(db, device).as_dict())
+
+
+@router.post("/licence", response_model=EntitlementOut,
+             dependencies=[rate_limit("licence_activate", "rate_limit_licence_activate")])
+def activate_licence(body: LicenceActivateRequest, device: CurrentDevice, db: DB, request: Request):
+    try:
+        lic = licensing.activate(db, device, body.licence_key)
+    except licensing.LicenceError as exc:
+        db.rollback()
+        audit.record(db, action="licence.activate", actor_type="device", actor_id=device.id,
+                     organisation_id=device.organisation_id, target_type="device", target_id=device.id,
+                     outcome="failure", ip=client_ip(request), details={"reason": exc.code})
+        db.commit()
+        code = status.HTTP_409_CONFLICT if exc.code == "seats_full" else status.HTTP_422_UNPROCESSABLE_CONTENT
+        raise HTTPException(code, exc.message) from None
+    audit.record(db, action="licence.activate", actor_type="device", actor_id=device.id,
+                 organisation_id=device.organisation_id, target_type="licence", target_id=lic.id,
+                 ip=client_ip(request), details={"device_id": str(device.id)})
+    db.commit()
+    return EntitlementOut(**licensing.entitlement(db, device).as_dict())
 
 
 @router.post("/token", response_model=DeviceTokenResponse,
@@ -205,9 +278,11 @@ def heartbeat(body: HeartbeatRequest, device: CurrentDevice, db: DB, request: Re
             state["device_integrity"] = verified["device_integrity"]
         device.security_state = state
     policy = _effective_policy(db, device)
+    ent = licensing.entitlement(db, device)
     db.commit()
     return HeartbeatResponse(server_time=datetime.now(UTC), policy_id=policy.id if policy else None,
-                             policy_version=policy.version if policy else None)
+                             policy_version=policy.version if policy else None,
+                             entitlement=EntitlementOut(**ent.as_dict()))
 
 
 @router.get("/policy", response_model=PolicyOut | None)

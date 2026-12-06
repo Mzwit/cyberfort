@@ -1,0 +1,98 @@
+name: content-daily
+# Every day: build the YARA ruleset (base rules + ReversingLabs, MIT) and, when a MalwareBazaar key is
+# configured, the hash-signature set; sign both with the content key; upload them to the rolling
+# "content" pre-release of this repository; register them in the hosted database for 100% of devices.
+# Agents download through the backend (GET /api/v1/agent/content/{id}/artifact), which hands out a
+# short-lived GitHub URL, so the repository can stay private.
+#
+# Needs: secrets CYBERFORT_CONTENT_SIGNING_KEY (hex, from `cfscan keygen`), CYBERFORT_DATABASE_URL;
+#        variable CYBERFORT_CONTENT_PUBLIC_KEYS ({"cf-content-1": "<hex public key>"});
+#        optional secret MALWAREBAZAAR_AUTH_KEY (read the abuse.ch terms on commercial use first).
+on:
+  schedule:
+    - cron: "40 2 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: content-daily
+  cancel-in-progress: false
+env:
+  KEY_ID: cf-content-1
+  RELEASE_TAG: content
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      READY: ${{ secrets.CYBERFORT_CONTENT_SIGNING_KEY != '' && secrets.CYBERFORT_DATABASE_URL != '' }}
+    steps:
+      - if: env.READY != 'true'
+        run: echo "::notice::Content signing key or database secret not set; nothing to publish."
+      - if: env.READY == 'true'
+        uses: actions/checkout@v5
+      - if: env.READY == 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: env.READY == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engines/scan-core
+      - if: env.READY == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - if: env.READY == 'true'
+        name: Tools
+        run: |
+          cargo build --release --manifest-path engines/scan-core/Cargo.toml --bin cfscan
+          pip install yara-x -e backend
+          git clone --depth 1 https://github.com/reversinglabs/reversinglabs-yara-rules /tmp/rl-rules
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
+            gh release create "$RELEASE_TAG" --prerelease --title "Content updates" \
+              --notes "Signed daily content packages (YARA rules, signatures). Downloaded by agents through the backend."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - if: env.READY == 'true'
+        name: Build, sign, upload, register
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIGNING_KEY: ${{ secrets.CYBERFORT_CONTENT_SIGNING_KEY }}
+          MALWAREBAZAAR_AUTH_KEY: ${{ secrets.MALWAREBAZAAR_AUTH_KEY }}
+          CYBERFORT_DATABASE_URL: ${{ secrets.CYBERFORT_DATABASE_URL }}
+          CYBERFORT_CONTENT_PUBLIC_KEYS: ${{ vars.CYBERFORT_CONTENT_PUBLIC_KEYS }}
+        run: |
+          set -euo pipefail
+          mkdir -p out && umask 077 && printf '%s' "$SIGNING_KEY" > /tmp/content.key
+          VERSION=$(date -u +%Y%m%d%H%M)
+          CFSCAN=engines/scan-core/target/release/cfscan
+          PIPE=engines/scan-core/content/pipeline/build_content.py
+
+          python "$PIPE" yara --rules-dir /tmp/rl-rules --out out/yara.yar
+          components="yara"
+          gh release download "$RELEASE_TAG" -p signatures-state.json -D /tmp 2>/dev/null || true
+          if python "$PIPE" signatures --previous /tmp/signatures-state.json --out out/signatures.json \
+               --state-out out/signatures-state.json; then
+            components="yara signatures"
+          fi
+
+          for c in $components; do
+            in=out/$c.$([ "$c" = yara ] && echo yar || echo json)
+            pkg=out/$c-$VERSION.pkg
+            "$CFSCAN" sign --key /tmp/content.key --key-id "$KEY_ID" --component "$c" --version "$VERSION" \
+              --expires-days 14 --input "$in" --out "$pkg"
+            gh release upload "$RELEASE_TAG" "$pkg" --clobber
+            asset_id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" \
+              --jq ".assets[] | select(.name == \"$(basename "$pkg")\") | .id")
+            (cd backend && python -m app.cli content-publish --file "../$pkg" --platform windows --rollout 100 \
+              --url "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$asset_id")
+          done
+          [ -f out/signatures-state.json ] && gh release upload "$RELEASE_TAG" out/signatures-state.json --clobber
+          rm -f /tmp/content.key
+
+          # Keep two weeks of packages (they expire after 14 days anyway).
+          cutoff=$(date -u -d '15 days ago' +%Y%m%d%H%M)
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq '.assets[] | [.id, .name] | @tsv' |
+          while IFS=$'\t' read -r id name; do
+            v=$(echo "$name" | sed -n 's/^[a-z_]*-\([0-9]\{12\}\)\.pkg$/\1/p')
+            if [ -n "$v" ] && [ "$v" -lt "$cutoff" ]; then gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id"; fi
+          done

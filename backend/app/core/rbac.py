@@ -14,12 +14,14 @@ class Perm(StrEnum):
     THREATS_MANAGE = "threats:manage"
     AUDIT_READ = "audit:read"
     NOTIFICATIONS_READ = "notifications:read"
+    LICENCES_MANAGE = "licences:manage"
 
 
 _VIEWER = {Perm.DEVICES_READ, Perm.EVENTS_READ, Perm.NOTIFICATIONS_READ}
 _ANALYST = _VIEWER | {Perm.THREATS_MANAGE, Perm.USERS_READ}
 _ADMIN = _ANALYST | {
     Perm.USERS_MANAGE, Perm.DEVICES_ENROLL, Perm.DEVICES_MANAGE, Perm.POLICIES_MANAGE, Perm.AUDIT_READ,
+    Perm.LICENCES_MANAGE,
 }
 _OWNER = _ADMIN | {Perm.ORG_MANAGE}
 

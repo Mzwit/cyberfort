@@ -8,6 +8,7 @@ from app.models.devices import (
     InstalledSoftware,
 )
 from app.models.identity import Organisation, RefreshToken, User
+from app.models.licensing import BillingEvent, Licence
 from app.models.security import (
     AuditLog,
     DetectedThreat,
@@ -37,6 +38,7 @@ from app.models.vulnerability import (
 __all__ = [
     "AiModel",
     "AuditLog",
+    "BillingEvent",
     "IntegrityChallenge",
     "Base",
     "CveAffectedProduct",
@@ -49,6 +51,7 @@ __all__ = [
     "DevicePolicy",
     "EnrollmentToken",
     "InstalledSoftware",
+    "Licence",
     "MalwareSignature",
     "NetworkEvent",
     "Notification",

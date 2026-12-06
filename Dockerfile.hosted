@@ -1,12 +1,13 @@
 # syntax=docker/dockerfile:1
-# One image with the API and the built admin portal on the same origin, for free single-service hosting
+# One image with the API, the public website (/) and the built admin portal (/console/) on the same origin, for free single-service hosting
 # (Render). The multi-service deployment (deploy/docker-compose.yml) keeps using backend/ and portal/.
 FROM node:22-alpine AS portal
 WORKDIR /src
 COPY portal/package.json portal/package-lock.json ./
 RUN npm ci --ignore-scripts
 COPY portal/ .
-RUN npx tsc --noEmit && npx vite build
+# The public website owns "/"; the admin console is served under /console/.
+RUN npx tsc --noEmit && PORTAL_BASE=/console/ npx vite build
 
 FROM python:3.13-slim AS deps
 ENV PIP_NO_CACHE_DIR=1
@@ -16,7 +17,8 @@ RUN python -c "import tomllib; print('\\n'.join(tomllib.load(open('pyproject.tom
  && pip install -r requirements.txt
 
 FROM python:3.13-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 CYBERFORT_PORTAL_DIR=/srv/portal
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 CYBERFORT_PORTAL_DIR=/srv/portal CYBERFORT_PORTAL_BASE=/console/ \
+    CYBERFORT_SITE_ENABLED=true
 WORKDIR /srv
 RUN useradd --system --uid 10001 --home /srv cyberfort
 COPY --from=deps /usr/local /usr/local

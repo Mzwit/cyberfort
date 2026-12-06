@@ -110,7 +110,7 @@ class Device(Base):
     os_build: Mapped[str | None] = mapped_column(String(80))
     architecture: Mapped[str | None] = mapped_column(String(20))
     agent_version: Mapped[str] = mapped_column(String(40), nullable=False)
-    hardware_fingerprint: Mapped[str | None] = mapped_column(String(64))  # SHA-256 computed on device
+    hardware_fingerprint: Mapped[str | None] = mapped_column(String(64), index=True)  # SHA-256 computed on device
     # Base64 SubjectPublicKeyInfo (EC P-256) of a non-exportable key held on the device; when set, the
     # device secret alone no longer yields a token.
     binding_public_key: Mapped[str | None] = mapped_column(Text)
@@ -123,6 +123,12 @@ class Device(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_ip: Mapped[str | None] = mapped_column(String(64))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Consumer edition: set when the device self-enrolled with a free trial (None = managed/enterprise
+    # device enrolled with a token, which is not subject to licensing).
+    trial_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    licence_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("licences.id", ondelete="SET NULL"), index=True
+    )
 
     platform: Mapped[DevicePlatform] = relationship(lazy="joined")
 

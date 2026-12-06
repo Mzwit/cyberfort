@@ -63,6 +63,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/enroll-consumer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enroll Consumer
+         * @description Self-enrolment for the public download: no enrolment token, starts the free trial. Enabled only
+         *     when CYBERFORT_CONSUMER_ORG_SLUG names an organisation.
+         */
+        post: operations["enroll_consumer_api_v1_agent_enroll_consumer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/entitlement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Entitlement */
+        get: operations["get_entitlement_api_v1_agent_entitlement_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/events": {
         parameters: {
             query?: never;
@@ -145,6 +183,23 @@ export interface paths {
         /** Upload Inventory */
         put: operations["upload_inventory_api_v1_agent_inventory_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/licence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate Licence */
+        post: operations["activate_licence_api_v1_agent_licence_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -639,6 +694,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/licences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Licences */
+        get: operations["list_licences_api_v1_licences_get"];
+        put?: never;
+        /** Create Licence */
+        post: operations["create_licence_api_v1_licences_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/licences/{licence_id}/reissue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reissue
+         * @description New key for a customer who lost theirs (the old key stops working for new activations).
+         */
+        post: operations["reissue_api_v1_licences__licence_id__reissue_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/licences/{licence_id}/release-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Release Devices */
+        post: operations["release_devices_api_v1_licences__licence_id__release_devices_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/licences/{licence_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke */
+        post: operations["revoke_api_v1_licences__licence_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications": {
         parameters: {
             query?: never;
@@ -705,6 +832,23 @@ export interface paths {
          * @description Creates version N+1 of the named policy. Existing versions are never modified.
          */
         post: operations["create_policy_api_v1_policies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/site-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Site Config */
+        get: operations["site_config_api_v1_public_site_config_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -941,6 +1085,34 @@ export interface components {
             current_password: string;
             /** New Password */
             new_password: string;
+        };
+        /**
+         * ConsumerEnrollRequest
+         * @description Self-enrolment of a consumer install (free trial). The hardware fingerprint is required so a
+         *     reinstall on the same computer keeps its original trial end.
+         */
+        ConsumerEnrollRequest: {
+            /** Agent Version */
+            agent_version: string;
+            /** Architecture */
+            architecture?: string | null;
+            /** Device Public Key */
+            device_public_key?: string | null;
+            /** Hardware Fingerprint */
+            hardware_fingerprint: string;
+            /** Hostname */
+            hostname: string;
+            /** Os Build */
+            os_build?: string | null;
+            /** Os Name */
+            os_name: string;
+            /** Os Version */
+            os_version: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "windows" | "android";
         };
         /** ContentPackageOut */
         ContentPackageOut: {
@@ -1318,6 +1490,30 @@ export interface components {
             /** Use Count */
             use_count: number;
         };
+        /** EntitlementOut */
+        EntitlementOut: {
+            /** Licence Expires At */
+            licence_expires_at?: string | null;
+            /**
+             * Licence Hint
+             * @description Last characters of the activated key
+             */
+            licence_hint?: string | null;
+            /**
+             * Protected
+             * @description False when the trial has ended without a valid licence
+             */
+            protected: boolean;
+            /** Seats */
+            seats?: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "managed" | "trial" | "licensed" | "expired";
+            /** Trial Ends At */
+            trial_ends_at?: string | null;
+        };
         /** EventBatch */
         EventBatch: {
             /** Events */
@@ -1364,6 +1560,7 @@ export interface components {
         };
         /** HeartbeatResponse */
         HeartbeatResponse: {
+            entitlement?: components["schemas"]["EntitlementOut"] | null;
             /** Policy Id */
             policy_id: string | null;
             /** Policy Version */
@@ -1444,6 +1641,84 @@ export interface components {
             collected_at: string;
             /** Items */
             items: components["schemas"]["SoftwareItem"][];
+        };
+        /** LicenceActivateRequest */
+        LicenceActivateRequest: {
+            /** Licence Key */
+            licence_key: string;
+        };
+        /** LicenceCreate */
+        LicenceCreate: {
+            /** Customer Email */
+            customer_email?: string | null;
+            /**
+             * Seats
+             * @default 1
+             */
+            seats: number;
+            /**
+             * Send Email
+             * @default false
+             */
+            send_email: boolean;
+            /**
+             * Valid Days
+             * @description None = never expires
+             * @default 365
+             */
+            valid_days: number | null;
+        };
+        /** LicenceKeyOut */
+        LicenceKeyOut: {
+            /**
+             * Emailed
+             * @default false
+             */
+            emailed: boolean;
+            licence: components["schemas"]["LicenceOut"];
+            /**
+             * Licence Key
+             * @description Shown once; only a hash is stored
+             */
+            licence_key: string;
+        };
+        /** LicenceOut */
+        LicenceOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Customer Email */
+            customer_email: string | null;
+            /**
+             * Devices In Use
+             * @default 0
+             */
+            devices_in_use: number;
+            /** Emailed At */
+            emailed_at: string | null;
+            /** Expires At */
+            expires_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Key Hint */
+            key_hint: string;
+            /** Plan */
+            plan: string;
+            /** Provider */
+            provider: string;
+            /** Provider Ref */
+            provider_ref: string | null;
+            /** Revoked At */
+            revoked_at: string | null;
+            /** Seats */
+            seats: number;
+            /** Status */
+            status: string;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -1692,6 +1967,26 @@ export interface components {
             usb_protection?: boolean | null;
             /** Web Protection */
             web_protection?: boolean | null;
+        };
+        /** PublicSiteConfig */
+        PublicSiteConfig: {
+            /**
+             * Checkout
+             * @description Paddle.js settings, or null when buying is not set up
+             */
+            checkout: {
+                [key: string]: unknown;
+            } | null;
+            /** Download Available */
+            download_available: boolean;
+            /** Price Label */
+            price_label: string;
+            /** Product Name */
+            product_name: string;
+            /** Support Email */
+            support_email: string | null;
+            /** Trial Days */
+            trial_days: number;
         };
         /**
          * RefreshRequest
@@ -2255,6 +2550,59 @@ export interface operations {
             };
         };
     };
+    enroll_consumer_api_v1_agent_enroll_consumer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsumerEnrollRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceEnrollResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_entitlement_api_v1_agent_entitlement_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntitlementOut"];
+                };
+            };
+        };
+    };
     ingest_events_api_v1_agent_events_post: {
         parameters: {
             query?: never;
@@ -2394,6 +2742,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InventoryResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    activate_licence_api_v1_agent_licence_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LicenceActivateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntitlementOut"];
                 };
             };
             /** @description Validation Error */
@@ -3276,6 +3657,165 @@ export interface operations {
             };
         };
     };
+    list_licences_api_v1_licences_get: {
+        parameters: {
+            query?: {
+                email?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LicenceOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_licence_api_v1_licences_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LicenceCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LicenceKeyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reissue_api_v1_licences__licence_id__reissue_post: {
+        parameters: {
+            query?: {
+                send_email?: boolean;
+            };
+            header?: never;
+            path: {
+                licence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LicenceKeyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_devices_api_v1_licences__licence_id__release_devices_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                licence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LicenceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_api_v1_licences__licence_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                licence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LicenceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_notifications_api_v1_notifications_get: {
         parameters: {
             query?: {
@@ -3408,6 +3948,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    site_config_api_v1_public_site_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicSiteConfig"];
                 };
             };
         };

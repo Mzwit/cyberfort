@@ -1,12 +1,16 @@
 """Vulnerability intelligence API (Phase 5): device findings, CVE details, feed status, signed content."""
+import re
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
+import httpx
 from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 
 from app.api.deps import DB, CurrentDevice, client_ip, require
+from app.core.config import get_settings
 from app.core.rbac import Perm
 from app.intel import content
 from app.models import (
@@ -27,7 +31,7 @@ from app.schemas.common import (
     VulnerabilityOut,
     VulnerabilityStatusUpdate,
 )
-from app.services import audit
+from app.services import audit, licensing
 
 router = APIRouter(tags=["vulnerabilities"])
 agent_router = APIRouter(prefix="/agent", tags=["agent"])
@@ -99,10 +103,49 @@ def intel_sources(db: DB, user: User = require(Perm.DEVICES_READ)):
     return db.scalars(select(ThreatIntelligenceSource).order_by(ThreatIntelligenceSource.id)).all()
 
 
+_GH_ASSET = re.compile(r"^https://api\.github\.com/repos/[\w.-]+/[\w.-]+/releases/assets/\d+$")
+
+
+def _agent_url(request: Request, p: UpdatePackage) -> ContentPackageOut:
+    """Packages kept as private GitHub release assets are downloaded through this server, which hands
+    out a short-lived GitHub URL; anything else is downloaded directly."""
+    out = ContentPackageOut.model_validate(p)
+    if _GH_ASSET.match(p.artifact_url):
+        out.artifact_url = str(request.url_for("agent_content_artifact", package_id=str(p.id)))
+    return out
+
+
+@agent_router.get("/content/{package_id}/artifact", include_in_schema=False, name="agent_content_artifact")
+def agent_content_artifact(package_id: uuid.UUID, device: CurrentDevice, db: DB):
+    p = db.get(UpdatePackage, package_id)
+    if p is None or p.status != "released" or not content.in_rollout(device.id, p):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Package not found")
+    if not licensing.entitlement(db, device).protected:
+        raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, "A licence is required for updates")
+    if not _GH_ASSET.match(p.artifact_url):
+        return RedirectResponse(p.artifact_url, status_code=302)
+    s = get_settings()
+    headers = {"Accept": "application/octet-stream", "X-GitHub-Api-Version": "2022-11-28",
+               "User-Agent": "cyberfort-content"}
+    if s.download_token:
+        headers["Authorization"] = f"Bearer {s.download_token}"
+    try:
+        r = httpx.get(p.artifact_url, headers=headers, timeout=10, follow_redirects=False)
+    except httpx.HTTPError:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Content store unavailable") from None
+    loc = r.headers.get("location", "")
+    if r.status_code in (301, 302, 303, 307, 308) and loc.startswith("https://"):
+        return RedirectResponse(loc, status_code=302)
+    raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Content store unavailable")
+
+
 @agent_router.get("/content", response_model=list[ContentPackageOut])
-def agent_content(device: CurrentDevice, db: DB, channel: Literal["stable", "beta", "canary"] = "stable"):
+def agent_content(device: CurrentDevice, db: DB, request: Request,
+                  channel: Literal["stable", "beta", "canary"] = "stable"):
     """Latest released signed package per component for this device's platform and rollout bucket.
     Agents download the artifact, verify signature/version locally, and only then install it."""
+    if not licensing.entitlement(db, device).protected:
+        return []  # trial over and no licence: no content updates until a key is activated
     platform = device.platform.code
     rows = db.scalars(select(UpdatePackage).where(
         UpdatePackage.channel == channel, UpdatePackage.status == "released",
@@ -112,4 +155,4 @@ def agent_content(device: CurrentDevice, db: DB, channel: Literal["stable", "bet
     for p in rows:
         if p.component not in latest and content.in_rollout(device.id, p):
             latest[p.component] = p
-    return list(latest.values())
+    return [_agent_url(request, p) for p in latest.values()]

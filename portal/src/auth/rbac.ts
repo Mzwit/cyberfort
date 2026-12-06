@@ -10,11 +10,12 @@ export type Perm =
   | "events:read"
   | "threats:manage"
   | "audit:read"
-  | "notifications:read";
+  | "notifications:read"
+  | "licences:manage";
 
 const VIEWER: Perm[] = ["devices:read", "events:read", "notifications:read"];
 const ANALYST: Perm[] = [...VIEWER, "threats:manage", "users:read"];
-const ADMIN: Perm[] = [...ANALYST, "users:manage", "devices:enroll", "devices:manage", "policies:manage", "audit:read"];
+const ADMIN: Perm[] = [...ANALYST, "users:manage", "devices:enroll", "devices:manage", "policies:manage", "audit:read", "licences:manage"];
 const OWNER: Perm[] = [...ADMIN, "org:manage"];
 
 const ROLE_PERMS: Record<string, ReadonlySet<Perm>> = {

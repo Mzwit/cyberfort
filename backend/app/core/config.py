@@ -73,11 +73,55 @@ class Settings(BaseSettings):
     allow_self_registration: bool | None = None
     device_proof_max_skew_seconds: int = 300
 
+    # Consumer edition (public download, free trial, paid licence keys). Self-enrolment without an
+    # enrolment token is enabled only when consumer_org_slug names an existing organisation; every
+    # self-enrolled device belongs to it.
+    consumer_org_slug: str | None = None
+    trial_days: int = Field(default=14, ge=1, le=90)
+    # A one-time (non-subscription) purchase is valid this many days; subscriptions follow their billing period.
+    licence_one_time_days: int = Field(default=365, ge=1)
+    licence_grace_days: int = Field(default=3, ge=0, le=30)
+    # A seat held by a device not seen for this many days is released when another device activates the key.
+    licence_stale_seat_days: int = Field(default=7, ge=1)
+    rate_limit_consumer_enroll: str = "5/3600"
+    rate_limit_licence_activate: str = "10/3600"
+
+    # Paddle Billing (merchant of record). The webhook secret verifies Paddle-Signature; the API key
+    # (read customers) looks up the buyer's email; the client token and price id drive the website checkout.
+    paddle_environment: Literal["sandbox", "production"] = "sandbox"
+    paddle_webhook_secret: str | None = None
+    paddle_api_key: str | None = None
+    paddle_client_token: str | None = None
+    paddle_price_id: str | None = None
+    price_label: str = "$29.99 / year"
+
+    # Outgoing email (licence keys). Any SMTP relay: Brevo, Resend, Mailgun, Gmail app password...
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str | None = None  # e.g. "CYBERFORT <licences@example.com>"
+    smtp_tls: Literal["starttls", "ssl", "none"] = "starttls"
+    support_email: str | None = None
+
+    # Public website and downloads. The installer is served from the latest *published* GitHub release
+    # of download_repo; a token with read access is needed when the repository is private.
+    site_enabled: bool = False
+    public_url: str | None = None  # e.g. https://cyberfort.onrender.com (used in emails)
+    product_name: str = "CYBERFORT"
+    seller_name: str = "CYBERFORT"  # legal name shown in the terms / refund policy
+    download_repo: str | None = None  # "owner/repo"
+    download_token: str | None = None
+    download_asset_prefix: str = "CyberfortSetup-"
+
     cors_origins: list[str] = Field(default_factory=list)
     trust_forwarded_for: bool = False
     # Directory with the built admin portal (portal/dist). When set, the API also serves the portal on
     # the same origin (single-service hosting such as Render's free tier).
     portal_dir: str | None = None
+    # URL prefix of the portal when served by the API. "/" keeps the portal at the site root; with the
+    # public website enabled the hosted image serves it under /console/.
+    portal_base: str = "/"
 
     @field_validator("database_url")
     @classmethod

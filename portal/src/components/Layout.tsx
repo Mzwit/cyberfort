@@ -3,6 +3,7 @@ import { useAuth } from "../auth/AuthContext";
 import type { Perm } from "../auth/rbac";
 import {
   Activity,
+  BadgeCheck,
   Bell,
   Bug,
   KeyRound,
@@ -27,6 +28,7 @@ const NAV: { to: string; label: string; perm: Perm; icon: LucideIcon; section?: 
   { to: "/notifications", label: "Notifications", perm: "notifications:read", icon: Bell },
   { to: "/admin/users", label: "Users", perm: "users:read", icon: Users, section: "Administration" },
   { to: "/admin/enrollment", label: "Enrolment", perm: "devices:enroll", icon: KeyRound, section: "Administration" },
+  { to: "/admin/licences", label: "Licences", perm: "licences:manage", icon: BadgeCheck, section: "Administration" },
   { to: "/admin/policies", label: "Groups & policies", perm: "policies:manage", icon: SlidersHorizontal, section: "Administration" },
   { to: "/admin/content", label: "Content & intel", perm: "audit:read", icon: Package, section: "Administration" },
   { to: "/admin/audit", label: "Audit log", perm: "audit:read", icon: ScrollText, section: "Administration" },

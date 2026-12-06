@@ -429,3 +429,33 @@ def test_ml_model_requires_approval_before_publishing(db, client, owner):
             reg.approve(db, r.id, owner_user)
     db.rollback()
     assert db.get(AiModel, row.id).status == "released"
+
+
+def test_github_asset_packages_are_served_through_the_backend(client, owner, db, monkeypatch):
+    from app.api.routes import vulns
+
+    priv = Ed25519PrivateKey.generate()
+    keys = {"k1": priv.public_key().public_bytes_raw().hex()}
+    asset = "https://api.github.com/repos/acme/cf/releases/assets/123"
+    row = content.register(db, content.verify(_sign(priv, "k1", "yara", 7, "rule x {condition: false}"), keys),
+                           asset, None, 100)
+    db.commit()
+    dev = enroll_device(client, owner["h"])
+    got = client.get("/api/v1/agent/content", headers=dev["h"]).json()
+    assert got[0]["artifact_url"].endswith(f"/api/v1/agent/content/{row.id}/artifact")
+
+    seen = {}
+
+    class R:
+        status_code = 302
+        headers = {"location": "https://objects.githubusercontent.com/x?sig=1"}
+
+    def fake_get(url, headers, **kw):
+        seen.update(url=url, accept=headers["Accept"])
+        return R()
+
+    monkeypatch.setattr(vulns.httpx, "get", fake_get)
+    r = client.get(f"/api/v1/agent/content/{row.id}/artifact", headers=dev["h"], follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"].startswith("https://objects.githubusercontent.com/")
+    assert seen == {"url": asset, "accept": "application/octet-stream"}
+    assert client.get(f"/api/v1/agent/content/{row.id}/artifact", follow_redirects=False).status_code == 401

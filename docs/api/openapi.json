@@ -277,6 +277,94 @@
         "title": "ChangePasswordRequest",
         "type": "object"
       },
+      "ConsumerEnrollRequest": {
+        "additionalProperties": false,
+        "description": "Self-enrolment of a consumer install (free trial). The hardware fingerprint is required so a\nreinstall on the same computer keeps its original trial end.",
+        "properties": {
+          "agent_version": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Agent Version",
+            "type": "string"
+          },
+          "architecture": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Architecture"
+          },
+          "device_public_key": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Public Key"
+          },
+          "hardware_fingerprint": {
+            "title": "Hardware Fingerprint",
+            "type": "string"
+          },
+          "hostname": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Hostname",
+            "type": "string"
+          },
+          "os_build": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Os Build"
+          },
+          "os_name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Os Name",
+            "type": "string"
+          },
+          "os_version": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Os Version",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "windows",
+              "android"
+            ],
+            "title": "Platform",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "hostname",
+          "os_name",
+          "os_version",
+          "agent_version",
+          "hardware_fingerprint"
+        ],
+        "title": "ConsumerEnrollRequest",
+        "type": "object"
+      },
       "ContentPackageOut": {
         "properties": {
           "artifact_url": {
@@ -1392,6 +1480,78 @@
         "title": "EnrollmentTokenOut",
         "type": "object"
       },
+      "EntitlementOut": {
+        "properties": {
+          "licence_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence Expires At"
+          },
+          "licence_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last characters of the activated key",
+            "title": "Licence Hint"
+          },
+          "protected": {
+            "description": "False when the trial has ended without a valid licence",
+            "title": "Protected",
+            "type": "boolean"
+          },
+          "seats": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seats"
+          },
+          "state": {
+            "enum": [
+              "managed",
+              "trial",
+              "licensed",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "trial_ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trial Ends At"
+          }
+        },
+        "required": [
+          "state",
+          "protected"
+        ],
+        "title": "EntitlementOut",
+        "type": "object"
+      },
       "EventBatch": {
         "additionalProperties": false,
         "properties": {
@@ -1541,6 +1701,16 @@
       },
       "HeartbeatResponse": {
         "properties": {
+          "entitlement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntitlementOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "policy_id": {
             "anyOf": [
               {
@@ -1791,6 +1961,204 @@
           "items"
         ],
         "title": "InventoryUpload",
+        "type": "object"
+      },
+      "LicenceActivateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "licence_key": {
+            "maxLength": 64,
+            "minLength": 10,
+            "title": "Licence Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "licence_key"
+        ],
+        "title": "LicenceActivateRequest",
+        "type": "object"
+      },
+      "LicenceCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "customer_email": {
+            "anyOf": [
+              {
+                "format": "email",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Email"
+          },
+          "seats": {
+            "default": 1,
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Seats",
+            "type": "integer"
+          },
+          "send_email": {
+            "default": false,
+            "title": "Send Email",
+            "type": "boolean"
+          },
+          "valid_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 365,
+            "description": "None = never expires",
+            "title": "Valid Days"
+          }
+        },
+        "title": "LicenceCreate",
+        "type": "object"
+      },
+      "LicenceKeyOut": {
+        "properties": {
+          "emailed": {
+            "default": false,
+            "title": "Emailed",
+            "type": "boolean"
+          },
+          "licence": {
+            "$ref": "#/components/schemas/LicenceOut"
+          },
+          "licence_key": {
+            "description": "Shown once; only a hash is stored",
+            "title": "Licence Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "licence",
+          "licence_key"
+        ],
+        "title": "LicenceKeyOut",
+        "type": "object"
+      },
+      "LicenceOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Email"
+          },
+          "devices_in_use": {
+            "default": 0,
+            "title": "Devices In Use",
+            "type": "integer"
+          },
+          "emailed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emailed At"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "key_hint": {
+            "title": "Key Hint",
+            "type": "string"
+          },
+          "plan": {
+            "title": "Plan",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Ref"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "seats": {
+            "title": "Seats",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key_hint",
+          "plan",
+          "seats",
+          "status",
+          "expires_at",
+          "customer_email",
+          "provider",
+          "provider_ref",
+          "emailed_at",
+          "created_at",
+          "revoked_at"
+        ],
+        "title": "LicenceOut",
         "type": "object"
       },
       "LoginRequest": {
@@ -2475,6 +2843,60 @@
           }
         },
         "title": "ProtectionState",
+        "type": "object"
+      },
+      "PublicSiteConfig": {
+        "properties": {
+          "checkout": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Paddle.js settings, or null when buying is not set up",
+            "title": "Checkout"
+          },
+          "download_available": {
+            "title": "Download Available",
+            "type": "boolean"
+          },
+          "price_label": {
+            "title": "Price Label",
+            "type": "string"
+          },
+          "product_name": {
+            "title": "Product Name",
+            "type": "string"
+          },
+          "support_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Support Email"
+          },
+          "trial_days": {
+            "title": "Trial Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "product_name",
+          "trial_days",
+          "price_label",
+          "checkout",
+          "download_available",
+          "support_email"
+        ],
+        "title": "PublicSiteConfig",
         "type": "object"
       },
       "RefreshRequest": {
@@ -4003,6 +4425,74 @@
         ]
       }
     },
+    "/api/v1/agent/enroll-consumer": {
+      "post": {
+        "description": "Self-enrolment for the public download: no enrolment token, starts the free trial. Enabled only\nwhen CYBERFORT_CONSUMER_ORG_SLUG names an organisation.",
+        "operationId": "enroll_consumer_api_v1_agent_enroll_consumer_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsumerEnrollRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceEnrollResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enroll Consumer",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/v1/agent/entitlement": {
+      "get": {
+        "operationId": "get_entitlement_api_v1_agent_entitlement_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntitlementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Entitlement",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
     "/api/v1/agent/events": {
       "post": {
         "description": "Idempotent batch ingest: re-sending the same client_event_id is counted as a duplicate, not stored twice.",
@@ -4209,6 +4699,52 @@
           }
         ],
         "summary": "Upload Inventory",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/v1/agent/licence": {
+      "post": {
+        "operationId": "activate_licence_api_v1_agent_licence_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LicenceActivateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntitlementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Activate Licence",
         "tags": [
           "agent"
         ]
@@ -5649,6 +6185,263 @@
         ]
       }
     },
+    "/api/v1/licences": {
+      "get": {
+        "operationId": "list_licences_api_v1_licences_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "email",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Email"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LicenceOut"
+                  },
+                  "title": "Response List Licences Api V1 Licences Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Licences",
+        "tags": [
+          "licences"
+        ]
+      },
+      "post": {
+        "operationId": "create_licence_api_v1_licences_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LicenceCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenceKeyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Licence",
+        "tags": [
+          "licences"
+        ]
+      }
+    },
+    "/api/v1/licences/{licence_id}/reissue": {
+      "post": {
+        "description": "New key for a customer who lost theirs (the old key stops working for new activations).",
+        "operationId": "reissue_api_v1_licences__licence_id__reissue_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licence_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licence Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "send_email",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Send Email",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenceKeyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reissue",
+        "tags": [
+          "licences"
+        ]
+      }
+    },
+    "/api/v1/licences/{licence_id}/release-devices": {
+      "post": {
+        "operationId": "release_devices_api_v1_licences__licence_id__release_devices_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licence_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licence Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Release Devices",
+        "tags": [
+          "licences"
+        ]
+      }
+    },
+    "/api/v1/licences/{licence_id}/revoke": {
+      "post": {
+        "operationId": "revoke_api_v1_licences__licence_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licence_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licence Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke",
+        "tags": [
+          "licences"
+        ]
+      }
+    },
     "/api/v1/notifications": {
       "get": {
         "operationId": "list_notifications_api_v1_notifications_get",
@@ -5859,6 +6652,27 @@
         "summary": "Create Policy",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/api/v1/public/site-config": {
+      "get": {
+        "operationId": "site_config_api_v1_public_site_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicSiteConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Site Config",
+        "tags": [
+          "public"
         ]
       }
     },

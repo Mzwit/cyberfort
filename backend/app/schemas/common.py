@@ -144,6 +144,33 @@ class DeviceEnrollRequest(Strict):
         description="Base64 SubjectPublicKeyInfo of a device-held EC P-256 key; binds token requests to it.")
 
 
+class ConsumerEnrollRequest(Strict):
+    """Self-enrolment of a consumer install (free trial). The hardware fingerprint is required so a
+    reinstall on the same computer keeps its original trial end."""
+    platform: Platform
+    hostname: str = Field(min_length=1, max_length=255)
+    os_name: str = Field(min_length=1, max_length=120)
+    os_version: str = Field(min_length=1, max_length=80)
+    os_build: str | None = Field(default=None, max_length=80)
+    architecture: str | None = Field(default=None, max_length=20)
+    agent_version: str = Field(min_length=1, max_length=40)
+    hardware_fingerprint: Sha256
+    device_public_key: str | None = Field(default=None, max_length=400)
+
+
+class EntitlementOut(BaseModel):
+    state: Literal["managed", "trial", "licensed", "expired"]
+    protected: bool = Field(description="False when the trial has ended without a valid licence")
+    trial_ends_at: datetime | None = None
+    licence_expires_at: datetime | None = None
+    licence_hint: str | None = Field(default=None, description="Last characters of the activated key")
+    seats: int | None = None
+
+
+class LicenceActivateRequest(Strict):
+    licence_key: str = Field(min_length=10, max_length=64)
+
+
 class DeviceEnrollResponse(BaseModel):
     device_id: uuid.UUID
     device_secret: str = Field(description="Shown once. Store in DPAPI (Windows) / Android Keystore-wrapped storage.")
@@ -254,6 +281,7 @@ class HeartbeatResponse(BaseModel):
     server_time: datetime
     policy_id: uuid.UUID | None
     policy_version: int | None
+    entitlement: EntitlementOut | None = None
 
 
 class SoftwareItem(Strict):
@@ -587,3 +615,41 @@ class IntegrityVerdictOut(BaseModel):
     device_labels: list[str]
     app_verdict: str | None
     licensing: str | None
+
+
+class LicenceCreate(Strict):
+    customer_email: EmailStr | None = None
+    seats: int = Field(default=1, ge=1, le=1000)
+    valid_days: int | None = Field(default=365, ge=1, le=3650, description="None = never expires")
+    send_email: bool = False
+
+
+class LicenceOut(ORM):
+    id: uuid.UUID
+    key_hint: str
+    plan: str
+    seats: int
+    status: str
+    expires_at: datetime | None
+    customer_email: str | None
+    provider: str
+    provider_ref: str | None
+    emailed_at: datetime | None
+    created_at: datetime
+    revoked_at: datetime | None
+    devices_in_use: int = 0
+
+
+class LicenceKeyOut(BaseModel):
+    licence: LicenceOut
+    licence_key: str = Field(description="Shown once; only a hash is stored")
+    emailed: bool = False
+
+
+class PublicSiteConfig(BaseModel):
+    product_name: str
+    trial_days: int
+    price_label: str
+    checkout: dict | None = Field(description="Paddle.js settings, or null when buying is not set up")
+    download_available: bool
+    support_email: str | None

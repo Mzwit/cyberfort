@@ -24,3 +24,5 @@ export type DashboardSummary = S["DashboardSummary"];
 export type ContentPackage = S["ContentPackageRow"];
 export type AiModel = S["AiModelRow"];
 export type TokenPair = S["TokenPair"];
+export type Licence = S["LicenceOut"];
+export type LicenceKey = S["LicenceKeyOut"];
