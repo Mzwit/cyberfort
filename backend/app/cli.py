@@ -4,11 +4,13 @@ model-register,model-approve,android-rules}."""
 import argparse
 import getpass
 import json
+import os
 import sys
 import time
 from pathlib import Path
 
 from fastapi import HTTPException
+from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.db import session_factory
@@ -26,6 +28,10 @@ def main(argv: list[str] | None = None) -> int:
     co = sub.add_parser("create-owner", help="bootstrap an organisation and owner account")
     co.add_argument("--org", required=True)
     co.add_argument("--email", required=True)
+    co.add_argument("--if-empty", action="store_true",
+                    help="do nothing if any user exists (for hosts that run this on every start)")
+    co.add_argument("--password-env", metavar="VAR",
+                    help="read the password from this environment variable instead of prompting")
     isync = sub.add_parser("intel-sync", help="synchronise vulnerability feeds")
     isync.add_argument("source", choices=["nvd", "kev", "epss", "android", "msrc", "all"])
     sub.add_parser("intel-match", help="re-assess all active devices against the CVE database")
@@ -55,7 +61,10 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result))
             return 0 if result["valid"] else 2
         elif args.cmd == "create-owner":
-            pw = getpass.getpass("Password: ")
+            if args.if_empty and db.execute(select(User.id).limit(1)).first():
+                print(json.dumps({"skipped": "users already exist"}))
+                return 0
+            pw = os.environ.get(args.password_env, "") if args.password_env else getpass.getpass("Password: ")
             try:
                 validate_password_strength(pw, args.email)
             except HTTPException as e:
@@ -95,8 +104,6 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"id": str(row.id), "component": row.component, "version": row.version, "status": row.status}))
         elif args.cmd in ("model-register", "model-approve"):
             import uuid
-
-            from sqlalchemy import select
 
             from app.services import model_registry as reg
             try:

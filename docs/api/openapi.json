@@ -4728,7 +4728,7 @@
     },
     "/api/v1/auth/register": {
       "post": {
-        "description": "Self-service sign-up: creates a new organisation with the caller as its owner.",
+        "description": "Self-service sign-up: creates a new organisation with the caller as its owner.\nDisabled in production unless CYBERFORT_ALLOW_SELF_REGISTRATION=true.",
         "operationId": "register_api_v1_auth_register_post",
         "requestBody": {
           "content": {

@@ -2,9 +2,9 @@ name: portal-ci
 on:
   workflow_dispatch:
   push:
-    paths: ["portal/**", "backend/app/**", "docs/api/openapi.json", ".github/workflows/portal-ci.yml"]
+    paths: ["portal/**", "backend/app/**", "docs/api/openapi.json", ".github/workflows/portal-ci.yml", "Dockerfile.hosted", "render.yaml", "backend/**"]
   pull_request:
-    paths: ["portal/**", "backend/app/**", "docs/api/openapi.json", ".github/workflows/portal-ci.yml"]
+    paths: ["portal/**", "backend/app/**", "docs/api/openapi.json", ".github/workflows/portal-ci.yml", "Dockerfile.hosted", "render.yaml", "backend/**"]
 permissions:
   contents: read
 defaults:
@@ -72,3 +72,49 @@ jobs:
           curl -fsS http://127.0.0.1:8080/devices | grep -q '<div id="root">'
           curl -sSI http://127.0.0.1:8080/ | grep -qi "content-security-policy: default-src 'self'"
           curl -sSI http://127.0.0.1:8080/ | grep -qi "x-frame-options: DENY"
+
+  hosted-image:
+    # The single-service image used by render.yaml (API + portal on one origin), started the way Render does.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cyberfort
+          POSTGRES_PASSWORD: devpass
+          POSTGRES_DB: cyberfort
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U cyberfort" --health-interval 5s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f Dockerfile.hosted -t cyberfort-hosted:ci .
+      - name: Start like Render (production, migrations + bootstrap owner on start)
+        run: |
+          docker run -d --name cf --network host \
+            -e CYBERFORT_ENVIRONMENT=production -e PORT=10000 -e WEB_CONCURRENCY=1 \
+            -e CYBERFORT_DATABASE_URL=postgresql://cyberfort:devpass@127.0.0.1:5432/cyberfort \
+            -e CYBERFORT_REDIS_URL=redis://127.0.0.1:6379/0 -e CYBERFORT_JWT_SECRET=$(openssl rand -base64 48) \
+            -e CYBERFORT_MIGRATE_ON_START=1 -e CYBERFORT_TRUST_FORWARDED_FOR=true -e FORWARDED_ALLOW_IPS='*' \
+            -e CYBERFORT_BOOTSTRAP_EMAIL=owner@ci.example -e CYBERFORT_BOOTSTRAP_PASSWORD=Correct-Horse-Battery-9 \
+            cyberfort-hosted:ci
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:10000/healthz >/dev/null && break; sleep 1; done
+          docker logs cf | grep -v '"request"' | head -20
+      - name: Smoke test
+        run: |
+          set -e
+          curl -fsS http://127.0.0.1:10000/readyz
+          curl -fsS http://127.0.0.1:10000/devices | grep -q '<div id="root">'
+          curl -fsS -D - -o /dev/null http://127.0.0.1:10000/ | grep -qi "content-security-policy: default-src 'self'"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:10000/api/v1/auth/login \
+            -H 'content-type: application/json' -d '{"email":"owner@ci.example","password":"Correct-Horse-Battery-9"}')
+          test "$code" = 200
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:10000/api/v1/auth/register \
+            -H 'content-type: application/json' -d '{"organisation_name":"Mallory Inc","email":"m@example.com","password":"Correct-Horse-Battery-9"}')
+          test "$code" = 403

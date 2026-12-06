@@ -396,6 +396,7 @@ export interface paths {
         /**
          * Register
          * @description Self-service sign-up: creates a new organisation with the caller as its owner.
+         *     Disabled in production unless CYBERFORT_ALLOW_SELF_REGISTRATION=true.
          */
         post: operations["register_api_v1_auth_register_post"];
         delete?: never;

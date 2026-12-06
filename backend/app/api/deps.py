@@ -23,7 +23,8 @@ def client_ip(request: Request) -> str | None:
     if get_settings().trust_forwarded_for:
         fwd = request.headers.get("x-forwarded-for")
         if fwd:
-            return fwd.split(",")[0].strip()[:64]
+            # The trusted proxy appends the address it saw; earlier entries are client-supplied and spoofable.
+            return fwd.split(",")[-1].strip()[:64]
     return request.client.host if request.client else None
 
 

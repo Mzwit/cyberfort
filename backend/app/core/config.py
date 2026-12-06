@@ -2,7 +2,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Refused at startup when CYBERFORT_ENVIRONMENT=production (see _check_production_secrets).
@@ -75,6 +75,18 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = Field(default_factory=list)
     trust_forwarded_for: bool = False
+    # Directory with the built admin portal (portal/dist). When set, the API also serves the portal on
+    # the same origin (single-service hosting such as Render's free tier).
+    portal_dir: str | None = None
+
+    @field_validator("database_url")
+    @classmethod
+    def _psycopg_driver(cls, v: str) -> str:
+        # Hosted Postgres (Neon, Render, Supabase) hands out postgres:// or postgresql:// URLs.
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix):]
+        return v
 
     @model_validator(mode="after")
     def _check_production_secrets(self) -> "Settings":

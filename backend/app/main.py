@@ -88,7 +88,7 @@ def create_app() -> FastAPI:
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Cache-Control"] = "no-store"
+        response.headers.setdefault("Cache-Control", "no-store")
         if settings.environment == "production":
             response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
         log(logger, logging.INFO, "request", request_id=rid, method=request.method, path=request.url.path,
@@ -116,7 +116,41 @@ def create_app() -> FastAPI:
             return JSONResponse({"status": "unavailable", "database": "down"}, status_code=503)
         return {"status": "ok", "database": "up"}
 
+    if settings.portal_dir:
+        _mount_portal(app, settings.portal_dir)
     return app
+
+
+_PORTAL_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+               "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+
+
+def _mount_portal(app: FastAPI, directory: str) -> None:
+    """Serve the built portal (same origin as the API): hashed assets cached forever, every other path
+    falls back to index.html for client-side routing. API and health routes are registered first."""
+    from pathlib import Path
+
+    from fastapi.responses import FileResponse
+    from starlette.exceptions import HTTPException as StarletteHTTPException
+
+    root = Path(directory).resolve()
+    index = root / "index.html"
+    if not index.is_file():
+        raise RuntimeError(f"CYBERFORT_PORTAL_DIR={directory} has no index.html")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def portal(path: str):
+        if path.startswith("api/"):
+            raise StarletteHTTPException(status_code=404)
+        target = (root / path).resolve()
+        if path and target.is_file() and target.is_relative_to(root):
+            headers = {"Content-Security-Policy": _PORTAL_CSP}
+            if path.startswith("assets/"):
+                headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            return FileResponse(target, headers=headers)
+        if path.startswith("assets/"):
+            raise StarletteHTTPException(status_code=404)
+        return FileResponse(index, headers={"Content-Security-Policy": _PORTAL_CSP})
 
 
 app = create_app()

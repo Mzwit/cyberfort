@@ -1,0 +1,44 @@
+# Render Blueprint: CYBERFORT API + admin portal as ONE free web service, plus a free Key Value (Redis)
+# for rate limiting. The database is external (Neon free Postgres; Render's free Postgres is deleted
+# after 30 days). See docs/operations/free-hosting.md.
+services:
+  - type: web
+    name: cyberfort
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile.hosted
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: CYBERFORT_ENVIRONMENT
+        value: production
+      - key: CYBERFORT_DATABASE_URL
+        sync: false            # paste the Neon connection string when creating the Blueprint
+      - key: CYBERFORT_JWT_SECRET
+        generateValue: true
+      - key: CYBERFORT_REDIS_URL
+        fromService:
+          type: keyvalue
+          name: cyberfort-kv
+          property: connectionString
+      - key: CYBERFORT_TRUST_FORWARDED_FOR
+        value: "true"
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"             # Render's proxy sets X-Forwarded-*; the service is reachable only through it
+      - key: CYBERFORT_MIGRATE_ON_START
+        value: "1"
+      - key: WEB_CONCURRENCY
+        value: "1"             # 512 MB free instance
+      - key: CYBERFORT_ALLOW_SELF_REGISTRATION
+        value: "false"
+      # First owner account, created once on first start (no shell on the free plan). Delete both after
+      # your first sign-in.
+      - key: CYBERFORT_BOOTSTRAP_EMAIL
+        sync: false
+      - key: CYBERFORT_BOOTSTRAP_PASSWORD
+        sync: false
+  - type: keyvalue
+    name: cyberfort-kv
+    plan: free
+    ipAllowList: []            # private network only

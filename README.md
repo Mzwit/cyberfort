@@ -46,4 +46,5 @@ Run the tests: see [`backend/README.md`](backend/README.md).
 10. [Risk assessment](docs/architecture/10-risk-assessment.md)
 11. [Hardening (Phase 8)](docs/architecture/11-hardening.md)
 12. [Deployment and packaging (Phase 9)](docs/operations/deployment.md)
+13. [Free online hosting (Render + Neon)](docs/operations/free-hosting.md)
 - [API reference (OpenAPI)](docs/api/openapi.json) and [backend API guide](backend/README.md#api)

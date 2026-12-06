@@ -1,0 +1,38 @@
+name: intel-sync
+# Free-hosting substitute for the intel-scheduler worker: every 6 hours, sync NVD / CISA KEV / FIRST EPSS /
+# OSV Android / MSRC into the hosted database and re-match devices. Runs only when the
+# CYBERFORT_DATABASE_URL secret is set (e.g. the Neon connection string).
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: intel-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      HAS_DB: ${{ secrets.CYBERFORT_DATABASE_URL != '' }}
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - if: env.HAS_DB != 'true'
+        run: echo "::notice::CYBERFORT_DATABASE_URL secret not set; nothing to sync."
+      - if: env.HAS_DB == 'true'
+        uses: actions/checkout@v5
+      - if: env.HAS_DB == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - if: env.HAS_DB == 'true'
+        run: pip install -e .
+      - if: env.HAS_DB == 'true'
+        env:
+          CYBERFORT_DATABASE_URL: ${{ secrets.CYBERFORT_DATABASE_URL }}
+          CYBERFORT_NVD_API_KEY: ${{ secrets.CYBERFORT_NVD_API_KEY }}
+        run: python -m app.cli intel-scheduler --once
