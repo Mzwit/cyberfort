@@ -18,6 +18,8 @@
     <MajorUpgrade DowngradeErrorMessage="A newer version of the CYBERFORT agent is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- Close a running tray app on upgrade/uninstall so its files are not in use. -->
+    <util:CloseApplication Id="CloseTray" Target="CyberfortTray.exe" CloseMessage="yes" RebootPrompt="no" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="CompanyDir" Name="CYBERFORT">
@@ -53,8 +55,6 @@
         <!-- Start the tray app at every user sign-in. -->
         <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run" Name="CYBERFORT"
                        Type="string" Value="&quot;[#CyberfortTrayExe]&quot;" />
-        <!-- Close a running tray app on upgrade/uninstall so its files are not in use. -->
-        <util:CloseApplication Id="CloseTray" Target="CyberfortTray.exe" CloseMessage="yes" RebootPrompt="no" />
       </Component>
 
 <?ifdef Consumer ?>
