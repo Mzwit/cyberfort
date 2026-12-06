@@ -95,10 +95,15 @@ jobs:
         with:
           name: cyberfort-release
           path: out/*
-      - name: Draft GitHub release (tags only; a person reviews and publishes it)
+      - name: Draft GitHub release, or attach files to one published from the web page (tags only)
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" out/* --draft --verify-tag --title "CYBERFORT $GITHUB_REF_NAME" \
-            --notes "Draft. Publishing this release makes CyberfortSetup-${GITHUB_REF_NAME#v}.exe the website download (/download/windows). See docs/operations/go-live.md. Check SHA256SUMS; unsigned artifacts are labelled in the build log."
+          # A release published from the GitHub web page creates the tag itself; then attach the files to it.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" out/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" out/* --draft --verify-tag --title "CYBERFORT $GITHUB_REF_NAME" \
+              --notes "Draft. Publishing this release makes CyberfortSetup-${GITHUB_REF_NAME#v}.exe the website download (/download/windows). See docs/operations/go-live.md. Check SHA256SUMS; unsigned artifacts are labelled in the build log."
+          fi
