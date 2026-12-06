@@ -16,6 +16,14 @@
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.15" />
   </ItemGroup>
 
+  <!-- Ship the native scan engine beside CyberfortAgent.exe when it has been built (cargo build --release). -->
+  <PropertyGroup>
+    <ScanCoreDll>$(MSBuildThisFileDirectory)..\..\..\..\engines\scan-core\target\release\cyberfort_scan_core.dll</ScanCoreDll>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(ScanCoreDll)')">
+    <None Include="$(ScanCoreDll)" Link="cyberfort_scan_core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Cyberfort.Agent.Core\Cyberfort.Agent.Core.csproj" />
   </ItemGroup>

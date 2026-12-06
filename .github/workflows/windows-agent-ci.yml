@@ -10,6 +10,8 @@ permissions:
 jobs:
   test:
     runs-on: windows-latest
+    env:
+      HAS_CODESIGN: ${{ secrets.WINDOWS_CODESIGN_PFX_B64 != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -22,8 +24,26 @@ jobs:
       - run: cargo build --release
         working-directory: engines/scan-core
       - run: dotnet test agents/windows/Cyberfort.Agent.slnx
-      - run: dotnet publish agents/windows/src/Cyberfort.Agent.Service -c Release -r win-x64 -o publish
+      - name: Publish self-contained agent (includes the native engine)
+        run: dotnet publish agents/windows/src/Cyberfort.Agent.Service -c Release -r win-x64 --self-contained -o publish
+      - name: Build MSI
+        run: dotnet build agents/windows/installer/Cyberfort.Agent.Installer.wixproj -c Release -p:PublishDir=${{ github.workspace }}\publish -p:ProductVersion=0.1.0 -o msi
+      - name: Sign MSI (only when a code-signing certificate is configured)
+        if: env.HAS_CODESIGN == 'true'
+        env:
+          CODESIGN_PFX_B64: ${{ secrets.WINDOWS_CODESIGN_PFX_B64 }}
+          CODESIGN_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PASSWORD }}
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP cs.pfx
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CODESIGN_PFX_B64))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+          & $signtool.FullName sign /f $pfx /p $env:CODESIGN_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 (Get-ChildItem msi\*.msi).FullName
+          Remove-Item $pfx
+      - name: Install, scan EICAR with the installed agent, run the service, uninstall
+        shell: pwsh
+        run: agents/windows/installer/smoke-test.ps1 -Msi (Get-ChildItem msi\*.msi).FullName -Fixtures agents/windows/tests/Cyberfort.Agent.Tests/fixtures
       - uses: actions/upload-artifact@v4
         with:
-          name: cyberfort-agent-win-x64
-          path: publish
+          name: cyberfort-agent-msi-x64
+          path: msi/*.msi

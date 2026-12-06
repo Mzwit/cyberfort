@@ -1,0 +1,63 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <!--
+    CYBERFORT endpoint agent (per-machine, x64).
+    - Installs the self-contained agent and the native scan engine into Program Files\CYBERFORT\Agent.
+    - Registers the Windows service "CyberfortSvc" (LocalSystem, automatic start, restart on failure).
+      The service is NOT started by the installer: it refuses to run until content-signing keys are
+      configured, so the operator sets Agent:TrustedKeys / Agent:BackendUrl, enrols, then starts it.
+    - Creates %ProgramData%\CYBERFORT readable/writable only by SYSTEM and Administrators.
+    - appsettings.json is never overwritten on upgrade, so configuration survives updates.
+    - Does not install or load the kernel minifilter (it is unsigned and not shipped).
+  -->
+  <Package Name="CYBERFORT Endpoint Agent" Manufacturer="CYBERFORT" Version="$(ProductVersion)"
+           UpgradeCode="6C0F4E7B-1D9A-4C55-9C3E-2B7A51E0C8A1" Scope="perMachine" Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of the CYBERFORT agent is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="CompanyDir" Name="CYBERFORT">
+        <Directory Id="INSTALLFOLDER" Name="Agent" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="DATAFOLDER" Name="CYBERFORT" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="AgentFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(PublishDir)\**">
+        <Exclude Files="$(PublishDir)\CyberfortAgent.exe" />
+        <Exclude Files="$(PublishDir)\appsettings.json" />
+        <Exclude Files="$(PublishDir)\appsettings.Development.json" />
+        <Exclude Files="$(PublishDir)\**\*.pdb" />
+      </Files>
+
+      <Component Id="ServiceExe" Guid="3C8B1E54-7A2F-4F0B-8E8D-9D6E0F4B2A11">
+        <File Id="CyberfortAgentExe" Source="$(PublishDir)\CyberfortAgent.exe" KeyPath="yes" />
+        <ServiceInstall Id="CyberfortSvc" Name="CyberfortSvc" DisplayName="CYBERFORT Endpoint Agent"
+                        Description="CYBERFORT endpoint protection: scanning, quarantine and reporting."
+                        Type="ownProcess" Start="auto" Account="LocalSystem" ErrorControl="normal" Vital="yes">
+          <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart"
+                              ThirdFailureActionType="none" RestartServiceDelayInSeconds="60" ResetPeriodInDays="1" />
+        </ServiceInstall>
+        <ServiceControl Id="CyberfortSvcControl" Name="CyberfortSvc" Stop="both" Remove="uninstall" Wait="yes" />
+      </Component>
+
+      <Component Id="AppSettings" Guid="A4D1C9F2-5B6E-4E77-9C21-0F3B8D2E6C55" NeverOverwrite="yes">
+        <File Id="AppSettingsJson" Source="$(PublishDir)\appsettings.json" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Component Id="DataFolder" Directory="DATAFOLDER" Guid="E2B7D4A9-0C3F-4A1E-B6D5-7F8E9A0B1C22">
+      <CreateFolder>
+        <!-- Protected, inherited to children: SYSTEM and BUILTIN\Administrators full control only. -->
+        <util:PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" />
+      </CreateFolder>
+    </Component>
+
+    <Feature Id="Main" Title="CYBERFORT Endpoint Agent" Level="1">
+      <ComponentGroupRef Id="AgentFiles" />
+      <ComponentRef Id="DataFolder" />
+    </Feature>
+  </Package>
+</Wix>
