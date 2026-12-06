@@ -60,3 +60,5 @@ Msi "/x `"$Msi`" /qn /l*v `"$env:TEMP\cf-msi.log`""
 if (Get-Service CyberfortSvc -ErrorAction SilentlyContinue) { Fail 'service still registered after uninstall' }
 if (Test-Path (Join-Path $dir 'CyberfortAgent.exe')) { Fail 'binaries left after uninstall' }
 Write-Host "Uninstalled cleanly (data folder kept: quarantine and logs are not deleted automatically)"
+Write-Host "Smoke test passed"
+exit 0
