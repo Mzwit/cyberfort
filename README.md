@@ -17,6 +17,7 @@ AI-assisted endpoint security platform for Windows 10/11 and Android, with a cen
 | Admin portal (Phase 7): overview dashboard, devices, threats, vulnerabilities, events, users, enrolment, policies, content/feeds/model registry, audit log | **Implemented and tested** (8 unit tests, 3 browser end-to-end tests against the real backend) — [`portal/`](portal/) |
 | Hardening (Phase 8): httpOnly refresh-cookie sessions, request body cap, schema hidden in production, MSRC CVRF ingestion (KB + fixed build), Play Integrity verdict endpoint, device key binding | **Implemented and tested** (mTLS not implemented, by design); see [`docs/architecture/11-hardening.md`](docs/architecture/11-hardening.md) |
 | Packaging (Phase 9): Windows MSI, Android release build, container images, SBOMs, checksums, draft releases | **Implemented**; MSI install/scan/uninstall tested on Windows CI. Code signing needs your certificates — see [`docs/operations/deployment.md`](docs/operations/deployment.md) |
+| Consumer edition: public website, free trial, licence keys, `CyberfortSetup.exe`, tray app, daily signed updates | **Implemented**; backend tested, installer built and install-tested in Windows CI. Going live needs your accounts: [`docs/operations/go-live.md`](docs/operations/go-live.md) |
 | Sandbox (dynamic analysis) | Not started. |
 
 Nothing in this repository fabricates detections or security status. The backend stores only what agents report.
@@ -47,4 +48,5 @@ Run the tests: see [`backend/README.md`](backend/README.md).
 11. [Hardening (Phase 8)](docs/architecture/11-hardening.md)
 12. [Deployment and packaging (Phase 9)](docs/operations/deployment.md)
 13. [Free online hosting (Render + Neon)](docs/operations/free-hosting.md)
+14. [Going live: website, trial, licences, daily updates](docs/operations/go-live.md)
 - [API reference (OpenAPI)](docs/api/openapi.json) and [backend API guide](backend/README.md#api)
