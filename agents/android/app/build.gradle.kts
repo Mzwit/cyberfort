@@ -31,10 +31,26 @@ android {
         buildConfig = true
     }
 
+    // Release signing comes only from the environment (CI secrets); the keystore is never committed.
+    // Without it the release build is produced unsigned and must not be distributed.
+    val keystorePath = System.getenv("CYBERFORT_KEYSTORE_FILE").orEmpty()
+    if (keystorePath.isNotEmpty()) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("CYBERFORT_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("CYBERFORT_KEY_ALIAS")
+                keyPassword = System.getenv("CYBERFORT_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (keystorePath.isNotEmpty()) signingConfig = signingConfigs.getByName("release")
         }
     }
 
