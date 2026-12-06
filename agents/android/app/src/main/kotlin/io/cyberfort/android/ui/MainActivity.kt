@@ -12,46 +12,65 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Business
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Update
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.cyberfort.android.data.AppAssessmentEntity
 import io.cyberfort.android.net.DnsFilterVpnService
-import io.cyberfort.core.Finding
 import io.cyberfort.core.Severity
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -62,7 +81,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         handleIntent(intent)
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) { App(vm) }
+            CyberfortTheme { App(vm) }
         }
     }
 
@@ -76,31 +95,45 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab(val label: String) { HOME("Protection"), APPS("Apps"), LINKS("Links & APKs"), WIFI("Wi-Fi"), SETTINGS("Settings") }
+private enum class Tab(val label: String, val icon: ImageVector) {
+    HOME("Protection", Icons.Rounded.Security), APPS("Apps", Icons.Rounded.Apps), LINKS("Links", Icons.Rounded.Link),
+    WIFI("Wi-Fi", Icons.Rounded.Wifi), SETTINGS("Settings", Icons.Rounded.Settings),
+}
 
 @Composable
 private fun App(vm: MainViewModel) {
     var tab by remember { mutableStateOf(Tab.HOME) }
-    Scaffold(bottomBar = {
-        NavigationBar {
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, bottomBar = {
+        NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
             Tab.entries.forEach { t ->
-                NavigationBarItem(selected = tab == t, onClick = { tab = t }, label = { Text(t.label) }, icon = {
-                    Icon(when (t) { Tab.HOME -> Icons.Filled.Security; Tab.APPS -> Icons.Filled.Apps; Tab.LINKS -> Icons.Filled.Link
-                        Tab.WIFI -> Icons.Filled.Wifi; Tab.SETTINGS -> Icons.Filled.Settings }, contentDescription = t.label)
-                })
+                NavigationBarItem(
+                    selected = tab == t, onClick = { tab = t }, label = { Text(t.label) },
+                    icon = { Icon(t.icon, contentDescription = null) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    ),
+                )
             }
         }
     }) { pad ->
-        Column(Modifier.padding(pad).padding(16.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            when (tab) {
-                Tab.HOME -> HomeScreen(vm)
-                Tab.APPS -> AppsScreen(vm)
-                Tab.LINKS -> LinksScreen(vm)
-                Tab.WIFI -> WifiScreen(vm)
-                Tab.SETTINGS -> SettingsScreen(vm)
-            }
+        when (tab) {
+            Tab.HOME -> Screen(pad) { HomeScreen(vm) }
+            Tab.APPS -> AppsScreen(vm, pad)
+            Tab.LINKS -> Screen(pad) { LinksScreen(vm) }
+            Tab.WIFI -> Screen(pad) { WifiScreen(vm) }
+            Tab.SETTINGS -> Screen(pad) { SettingsScreen(vm) }
         }
     }
+}
+
+@Composable
+private fun Screen(pad: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp), content = content,
+    )
 }
 
 @Composable
@@ -109,25 +142,61 @@ private fun HomeScreen(vm: MainViewModel) {
     val posture by vm.posture.collectAsStateWithLifecycle()
     val scan by vm.scanState.collectAsStateWithLifecycle()
     val pending by vm.pendingUploads.collectAsStateWithLifecycle(0)
-    Text("Device security", style = MaterialTheme.typography.headlineSmall)
+    ScreenHeader("Device security", Icons.Rounded.Shield, "What this device reports about itself")
     posture?.let { p ->
-        Text("Overall risk: ${p.risk.wire}. Integrity: ${p.integrity}" + (p.patchAgeDays?.let { ". Patches are $it days old." } ?: "."))
-        FindingList(p.findings)
-    } ?: Text("Checking…")
-    Button(onClick = { vm.scanApps() }) { Text("Scan installed apps") }
-    if (scan.isNotEmpty()) Text(scan)
-    Text("DNS protection: ${if (DnsFilterVpnService.running) "on" else "off"}. Real-time file scanning is not available to Android apps.",
-        style = MaterialTheme.typography.bodySmall)
-    if (pending > 0) Text("$pending result(s) waiting to upload.", style = MaterialTheme.typography.bodySmall)
+        val color = CfColors.forSeverity(p.risk)
+        Card(
+            modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.10f)),
+        ) {
+            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                IconTile(if (p.risk >= Severity.MEDIUM) Icons.Rounded.Warning else Icons.Rounded.VerifiedUser, color, 56)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Overall risk", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    StatusChip(p.risk.wire, color)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Note("Integrity")
+                        StatusChip(p.integrity, CfColors.forWire(p.integrity))
+                    }
+                    p.patchAgeDays?.let { Note("Security patches are $it days old.") }
+                }
+            }
+        }
+        SectionCard("Findings", Icons.Rounded.Warning) { FindingList(p.findings) }
+    } ?: SectionCard(null) { Note("Checking…") }
+    SectionCard("App scan", Icons.Rounded.Search) {
+        Button(onClick = { vm.scanApps() }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("  Scan installed apps")
+        }
+        if (scan.isNotEmpty()) Note(scan)
+    }
+    SectionCard("Protection", Icons.Rounded.Dns) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("DNS protection", Modifier.weight(1f))
+            StatusChip(if (DnsFilterVpnService.running) "on" else "off", if (DnsFilterVpnService.running) CfColors.Green else CfColors.Grey)
+        }
+        Note("Real-time file scanning is not available to Android apps.")
+        if (pending > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+            Note("$pending result(s) waiting to upload.")
+        }
+    }
 }
 
 @Composable
-private fun AppsScreen(vm: MainViewModel) {
+private fun AppsScreen(vm: MainViewModel, pad: PaddingValues) {
     val apps by vm.assessments.collectAsStateWithLifecycle(emptyList())
-    Text("Installed apps", style = MaterialTheme.typography.headlineSmall)
-    Text("Capability findings describe what an app can do, not proof that it is malicious. Only exact signature matches are reported as malware.",
-        style = MaterialTheme.typography.bodySmall)
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(
+        Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScreenHeader("Installed apps", Icons.Rounded.Apps, "${apps.size} assessed")
+                Note("Capability findings describe what an app can do, not proof that it is malicious. Only exact signature matches are reported as malware.")
+            }
+        }
         items(apps, key = { it.packageName }) { a -> AppCard(a) { vm.openAppInfo(a.packageName) } }
     }
 }
@@ -135,14 +204,31 @@ private fun AppsScreen(vm: MainViewModel) {
 @Composable
 private fun AppCard(a: AppAssessmentEntity, onOpen: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    Card(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
-            Text("${a.label} (${a.riskLevel}${if (a.verdict != "clean") ", ${a.verdict}" else ""})", style = MaterialTheme.typography.titleMedium)
-            Text(a.packageName, style = MaterialTheme.typography.bodySmall)
+    Card(
+        onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                IconTile(Icons.Rounded.Apps, CfColors.forWire(a.riskLevel), 40)
+                Column(Modifier.weight(1f)) {
+                    Text(a.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Note(a.packageName)
+                }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    StatusChip(a.riskLevel, CfColors.forWire(a.riskLevel))
+                    if (a.verdict != "clean") StatusChip(a.verdict, CfColors.forWire(a.verdict))
+                }
+                Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (expanded) {
-                Json.parseToJsonElement(a.findingsJson).let { it as kotlinx.serialization.json.JsonArray }.forEach { f ->
+                (Json.parseToJsonElement(a.findingsJson) as JsonArray).forEach { f ->
                     val o = f.jsonObject
-                    Text("• ${o["title"]!!.jsonPrimitive.content}: ${o["explanation"]!!.jsonPrimitive.content}", style = MaterialTheme.typography.bodySmall)
+                    Column {
+                        Text(o["title"]!!.jsonPrimitive.content, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Note(o["explanation"]!!.jsonPrimitive.content)
+                    }
                 }
                 OutlinedButton(onClick = onOpen) { Text("Open App info (uninstall or restrict)") }
             }
@@ -156,22 +242,34 @@ private fun LinksScreen(vm: MainViewModel) {
     val result by vm.url.collectAsStateWithLifecycle()
     val apk by vm.apk.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(vm::scanApk) }
-    Text("Check a link", style = MaterialTheme.typography.headlineSmall)
-    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Paste a link") }, singleLine = true)
-    Button(onClick = { vm.checkUrl(text) }) { Text("Check") }
-    result?.let { r ->
-        Text(when (r.verdict.wire) { "malicious" -> "Known malicious site. Do not open."; "suspicious" -> "Suspicious (${r.score}/100). Be careful."
-            "error" -> "Not a web link."; else -> "No warning signs found. This does not guarantee the site is safe." })
-        FindingList(r.findings)
+    ScreenHeader("Links and APKs", Icons.Rounded.Link, "Check before you open or install")
+    SectionCard("Check a link", Icons.Rounded.Link) {
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Paste a link") }, singleLine = true,
+            shape = MaterialTheme.shapes.small)
+        Button(onClick = { vm.checkUrl(text) }, modifier = Modifier.fillMaxWidth()) { Text("Check") }
+        result?.let { r ->
+            StatusChip(r.verdict.wire, CfColors.forWire(r.verdict.wire))
+            Text(when (r.verdict.wire) { "malicious" -> "Known malicious site. Do not open."; "suspicious" -> "Suspicious (${r.score}/100). Be careful."
+                "error" -> "Not a web link."; else -> "No warning signs found. This does not guarantee the site is safe." })
+            FindingList(r.findings)
+        }
     }
-    Text("Scan an APK file", style = MaterialTheme.typography.headlineSmall)
-    OutlinedButton(onClick = { picker.launch(arrayOf("application/vnd.android.package-archive")) }) { Text("Choose APK…") }
-    apk?.let { (r, a) ->
-        if (r == null || a == null) Text("The file could not be read as an APK.")
-        else {
-            Text("${r.profile.packageName} ${r.profile.versionName ?: ""}: ${a.verdict.wire}, risk ${a.riskLevel.wire}")
-            Text(r.signatureNote, style = MaterialTheme.typography.bodySmall)
-            FindingList(a.findings)
+    SectionCard("Scan an APK file", Icons.Rounded.FolderOpen) {
+        OutlinedButton(onClick = { picker.launch(arrayOf("application/vnd.android.package-archive")) }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("  Choose APK…")
+        }
+        apk?.let { (r, a) ->
+            if (r == null || a == null) Text("The file could not be read as an APK.")
+            else {
+                Text("${r.profile.packageName} ${r.profile.versionName ?: ""}", fontWeight = FontWeight.Medium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatusChip(a.verdict.wire, CfColors.forWire(a.verdict.wire))
+                    StatusChip("risk ${a.riskLevel.wire}", CfColors.forSeverity(a.riskLevel))
+                }
+                Note(r.signatureNote)
+                FindingList(a.findings)
+            }
         }
     }
 }
@@ -180,10 +278,20 @@ private fun LinksScreen(vm: MainViewModel) {
 private fun WifiScreen(vm: MainViewModel) {
     val wifi by vm.wifi.collectAsStateWithLifecycle()
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.refreshPosture() }
-    Text("Wi-Fi security", style = MaterialTheme.typography.headlineSmall)
-    wifi?.let { w -> Text("Security: ${w.security}. Risk: ${w.risk.wire}"); FindingList(w.findings) } ?: Text("Not connected to Wi-Fi.")
-    OutlinedButton(onClick = { perm.launch(Manifest.permission.ACCESS_FINE_LOCATION) }) { Text("Allow network name access") }
-    Text("Android only shares Wi-Fi names and nearby networks with apps that have location permission.", style = MaterialTheme.typography.bodySmall)
+    ScreenHeader("Wi-Fi security", Icons.Rounded.Wifi, "The network you are connected to")
+    SectionCard("Current network", Icons.Rounded.Wifi) {
+        wifi?.let { w ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Security: ${w.security}", Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                StatusChip(w.risk.wire, CfColors.forSeverity(w.risk))
+            }
+            FindingList(w.findings)
+        } ?: Note("Not connected to Wi-Fi.")
+    }
+    SectionCard("Permission", Icons.Rounded.LocationOn) {
+        Note("Android only shares Wi-Fi names and nearby networks with apps that have location permission.")
+        OutlinedButton(onClick = { perm.launch(Manifest.permission.ACCESS_FINE_LOCATION) }) { Text("Allow network name access") }
+    }
 }
 
 @Composable
@@ -197,26 +305,29 @@ private fun SettingsScreen(vm: MainViewModel) {
     val vpnConsent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (VpnService.prepare(ctx) == null) { ctx.startService(Intent(ctx, DnsFilterVpnService::class.java)); dnsOn = true }
     }
-    Text("Settings", style = MaterialTheme.typography.headlineSmall)
-    Row { Text("DNS protection", Modifier.weight(1f)); Switch(dnsOn, onCheckedChange = { on ->
-        if (on) VpnService.prepare(ctx)?.let { vpnConsent.launch(it) } ?: run { ctx.startService(Intent(ctx, DnsFilterVpnService::class.java)); dnsOn = true }
-        else { ctx.startService(Intent(ctx, DnsFilterVpnService::class.java).setAction(DnsFilterVpnService.ACTION_STOP)); dnsOn = false }
-    }) }
-    Text("Blocks known malicious domains using a local VPN. Apps using their own encrypted DNS are not covered.", style = MaterialTheme.typography.bodySmall)
-    Text("Security content", style = MaterialTheme.typography.titleMedium)
-    Text(vm.contentStatus, style = MaterialTheme.typography.bodySmall)
-    Text("Organisation enrollment", style = MaterialTheme.typography.titleMedium)
-    if (enrolled) Text("This device is enrolled.") else {
-        OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("Server URL (https://…)") }, singleLine = true)
-        OutlinedTextField(token, { token = it }, Modifier.fillMaxWidth(), label = { Text("Enrollment token") }, singleLine = true)
-        Button(onClick = { vm.enroll(url, token) }) { Text("Enroll") }
+    ScreenHeader("Settings", Icons.Rounded.Settings)
+    SectionCard("DNS protection", Icons.Rounded.Dns) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Block known malicious domains", Modifier.weight(1f))
+            Switch(dnsOn, onCheckedChange = { on ->
+                if (on) VpnService.prepare(ctx)?.let { vpnConsent.launch(it) } ?: run { ctx.startService(Intent(ctx, DnsFilterVpnService::class.java)); dnsOn = true }
+                else { ctx.startService(Intent(ctx, DnsFilterVpnService::class.java).setAction(DnsFilterVpnService.ACTION_STOP)); dnsOn = false }
+            })
+        }
+        Note("Uses a local VPN. Apps using their own encrypted DNS are not covered.")
     }
-    msg?.let { Text(it) }
-}
-
-@Composable
-private fun FindingList(findings: List<Finding>) {
-    findings.sortedByDescending { it.severity }.forEach { f ->
-        Text("${if (f.severity >= Severity.HIGH) "⚠" else "•"} ${f.title}: ${f.explanation}", style = MaterialTheme.typography.bodySmall)
+    SectionCard("Security content", Icons.Rounded.Update) { Note(vm.contentStatus) }
+    SectionCard("Organisation enrollment", Icons.Rounded.Business) {
+        if (enrolled) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = CfColors.Green, modifier = Modifier.size(18.dp))
+            Text("This device is enrolled.")
+        } else {
+            OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("Server URL (https://…)") }, singleLine = true,
+                shape = MaterialTheme.shapes.small)
+            OutlinedTextField(token, { token = it }, Modifier.fillMaxWidth(), label = { Text("Enrollment token") }, singleLine = true,
+                shape = MaterialTheme.shapes.small)
+            Button(onClick = { vm.enroll(url, token) }, modifier = Modifier.fillMaxWidth()) { Text("Enroll") }
+        }
+        msg?.let { Note(it) }
     }
 }
