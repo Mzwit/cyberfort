@@ -11,6 +11,10 @@ using Microsoft.Extensions.Options;
 
 namespace Cyberfort.Agent.Service;
 
+public sealed record UserSettings(bool RealtimeEnabled, bool ScheduledScans, List<string> Exclusions);
+
+public sealed record ScanProgress(ScanType Type, DateTimeOffset StartedAt, string Location, int Index, int Count);
+
 /// <summary>Owns the long-lived agent components. Windows-only (DPAPI, registry, WMI).</summary>
 [SupportedOSPlatform("windows")]
 public sealed class AgentRuntime : IDisposable
@@ -33,6 +37,12 @@ public sealed class AgentRuntime : IDisposable
     public SemaphoreSlim SyncNow { get; } = new(0, 1);
     private int _scanRunning;
     public bool ScanRunning => Volatile.Read(ref _scanRunning) == 1;
+    /// <summary>What the running scan is doing, for the app's progress display (null when idle).</summary>
+    public ScanProgress? Progress { get; private set; }
+    /// <summary>Last successful contact with the server, and the last failure since then (shown in the app).</summary>
+    public DateTimeOffset? LastSyncAt { get; set; }
+    public string? LastSyncError { get; set; }
+    public DateTimeOffset? LastContentCheckAt { get; set; }
 
     public AgentRuntime(IOptions<AgentOptions> options, ILogger<ScanService> scanLog, ILogger<AgentRuntime> log)
     {
@@ -74,6 +84,7 @@ public sealed class AgentRuntime : IDisposable
         Scanner = new ScanService(Engine, Vault, Store, scanLog)
         {
             Policy = new ScanPolicy(Options.AutoQuarantine, Options.AutoQuarantineMinConfidence),
+            Exclusions = () => Settings.Exclusions,
         };
 
         _credentialFile = new ProtectedSecretFile(Path.Combine(Options.DataDirectory, "keys", "device.cred"), new DpapiSecretProtector("device"));
@@ -111,8 +122,34 @@ public sealed class AgentRuntime : IDisposable
         }
     }
 
+    /// <summary>Choices made in the app's Settings page (defaults: everything on, no exclusions).</summary>
+    public UserSettings Settings
+    {
+        get
+        {
+            var raw = Store.GetSetting("user_settings_json");
+            UserSettings? s = null;
+            if (raw is not null)
+            {
+                try { s = JsonSerializer.Deserialize<UserSettings>(raw, Json.Options); }
+                catch (JsonException) { }
+            }
+            return s ?? new UserSettings(true, true, [.. Options.Exclusions]);
+        }
+    }
+
+    public void SaveSettings(UserSettings s)
+    {
+        Store.SetSetting("user_settings_json", JsonSerializer.Serialize(s, Json.Options));
+        Store.Enqueue("events", EventJson("settings.changed", s.RealtimeEnabled ? "info" : "medium",
+            $"Settings changed: real-time {(s.RealtimeEnabled ? "on" : "off")}, scheduled scans {(s.ScheduledScans ? "on" : "off")}, {s.Exclusions.Count} exclusions"));
+    }
+
     /// <summary>Whether scanning and real-time protection should run (trial or licence valid, or managed).</summary>
     public bool IsProtected => Entitlement.IsProtectedAt(DateTimeOffset.UtcNow);
+
+    /// <summary>Real-time protection is running: allowed by policy, licensed, and not turned off by an administrator.</summary>
+    public bool RealtimeActive => Options.RealtimeMonitoring && IsProtected && Settings.RealtimeEnabled;
 
     /// <summary>Verifies (signature, anti-rollback) and installs a content package, then keeps it on disk.</summary>
     public long InstallPackage(string component, byte[] package)
@@ -127,15 +164,31 @@ public sealed class AgentRuntime : IDisposable
         return v;
     }
 
-    /// <summary>Runs a quick or full scan in the background; only one scheduled or user-requested scan at a time.</summary>
-    public async Task<ScanOutcome?> RunScanAsync(ScanType type, CancellationToken ct)
+    /// <summary>Runs a quick, full or custom scan in the background; only one scheduled or user-requested scan at a time.</summary>
+    public async Task<ScanOutcome?> RunScanAsync(ScanType type, CancellationToken ct, IReadOnlyList<string>? paths = null)
     {
         if (Interlocked.CompareExchange(ref _scanRunning, 1, 0) != 0) return null;
+        var started = DateTimeOffset.UtcNow;
         try
         {
-            return await Task.Run(() => Scanner.Scan(type, type == ScanType.Full ? ScanTargets.Full() : ScanTargets.Quick()), ct);
+            var roots = paths ?? (type == ScanType.Full ? ScanTargets.Full() : ScanTargets.Quick());
+            Progress = new ScanProgress(type, started, roots.FirstOrDefault() ?? "", 0, roots.Count);
+            var outcome = await Task.Run(() => Scanner.Scan(type, roots,
+                (root, i, n) => Progress = new ScanProgress(type, started, root, i, n)), ct);
+            Store.SetSetting("last_scan_result", JsonSerializer.Serialize(new
+            {
+                type = type.ToString().ToLowerInvariant(), finished_at = outcome.Report.FinishedAt,
+                objects = outcome.Report.ObjectsScanned, threats = outcome.Actions.Count,
+                quarantined = outcome.Actions.Count(a => a.ActionTaken == "quarantined"),
+                errors = outcome.Report.Results.Count(r => r.Verdict == Verdict.Error),
+            }, Json.Options));
+            return outcome;
         }
-        finally { Volatile.Write(ref _scanRunning, 0); }
+        finally
+        {
+            Progress = null;
+            Volatile.Write(ref _scanRunning, 0);
+        }
     }
 
     public void RequestSync()

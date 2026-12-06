@@ -19,14 +19,30 @@ Start-Sleep 15
 $svc = Get-Service CyberfortSvc -ErrorAction SilentlyContinue
 if (-not $svc -or $svc.Status -ne 'Running') { Fail "consumer install must start the service (status: $($svc.Status))" }
 # The control pipe answers with the local trial before the backend is reachable.
-$pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'CyberfortAgent.v1', [System.IO.Pipes.PipeDirection]::InOut)
-$pipe.Connect(10000)
-$w = New-Object System.IO.StreamWriter($pipe); $w.AutoFlush = $true
-$w.WriteLine('{"cmd":"status"}')
-$status = (New-Object System.IO.StreamReader($pipe)).ReadLine() | ConvertFrom-Json
-$pipe.Dispose()
-Write-Host "status: $($status | ConvertTo-Json -Compress)"
+function Ask($json) {
+  $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'CyberfortAgent.v1', [System.IO.Pipes.PipeDirection]::InOut)
+  $pipe.Connect(10000)
+  $w = New-Object System.IO.StreamWriter($pipe); $w.AutoFlush = $true
+  $w.WriteLine($json)
+  $r = (New-Object System.IO.StreamReader($pipe)).ReadLine() | ConvertFrom-Json
+  $pipe.Dispose()
+  return $r
+}
+$status = Ask '{"cmd":"status"}'
+Write-Host "status: $($status | ConvertTo-Json -Compress -Depth 5)"
 if (-not $status.ok -or $status.state -ne 'trial' -or -not $status.protected) { Fail 'expected an active trial from the control pipe' }
+if (-not $status.settings.realtime -or $status.settings.scheduled_scans -ne $true) { Fail 'expected default settings (real-time and scheduled scans on)' }
+$history = Ask '{"cmd":"history"}'
+if (-not $history.ok) { Fail "history command failed: $($history.message)" }
+$quarantine = Ask '{"cmd":"quarantine_list"}'
+if (-not $quarantine.ok) { Fail "quarantine_list failed: $($quarantine.message)" }
+# This runner is elevated, so the service accepts a settings change; then put the defaults back.
+$set = Ask '{"cmd":"settings_set","realtime":true,"scheduled_scans":true,"exclusions":["C:\\CyberfortSmokeTest"]}'
+if (-not $set.ok) { Fail "settings_set failed: $($set.message)" }
+$status = Ask '{"cmd":"status"}'
+if ($status.settings.exclusions -notcontains 'C:\CyberfortSmokeTest') { Fail 'exclusion was not saved' }
+$set = Ask '{"cmd":"settings_set","exclusions":[]}'
+if (-not $set.ok) { Fail "settings_set (reset) failed: $($set.message)" }
 Write-Host 'Consumer install OK: files, autostart, shortcut, service running, trial active'
 Run "/uninstall /quiet /norestart /log `"$env:TEMP\cf-setup-u.log`""
 if (Get-Service CyberfortSvc -ErrorAction SilentlyContinue) { Fail 'service still registered after uninstall' }

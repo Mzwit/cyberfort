@@ -13,8 +13,9 @@ internal sealed class TrayContext : ApplicationContext
     private readonly EventWaitHandle _openEvent;
     private readonly RegisteredWaitHandle _openWait;
     private readonly SynchronizationContext _ui;
-    private StatusForm? _form;
+    private MainForm? _form;
     private JsonObject _status = new() { ["ok"] = false, ["offline"] = true };
+    public JsonObject Status => _status;
     private TrayState _state = TrayState.Offline;
     private long? _lastDetections;
     private DateOnly _lastReminder;
@@ -31,7 +32,8 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.AddRange([
             _header, new ToolStripSeparator(),
             new ToolStripMenuItem("Open CYBERFORT", null, (_, _) => ShowWindow()) { Font = new Font(SystemFonts.MenuFont!, FontStyle.Bold) },
-            _quick, _full, new ToolStripSeparator(), _licence, _buy,
+            _quick, _full, new ToolStripMenuItem("Check for updates", null, async (_, _) => await AgentClient.UpdateNowAsync()),
+            new ToolStripSeparator(), _licence, _buy,
             new ToolStripSeparator(), new ToolStripMenuItem("Hide icon until next sign-in", null, (_, _) => ExitThread()),
         ]);
         _icon = new NotifyIcon { Icon = Icons.TrayIcon(_state), Text = "CYBERFORT", Visible = true, ContextMenuStrip = menu };
@@ -59,7 +61,7 @@ internal sealed class TrayContext : ApplicationContext
         finally
         {
             _busy = false;
-            _timer.Interval = _form is { Visible: true } ? 3000 : 30000;
+            _timer.Interval = _form is { Visible: true } ? 1500 : 30000;
         }
     }
 
@@ -83,8 +85,8 @@ internal sealed class TrayContext : ApplicationContext
         _quick.Enabled = _full.Enabled = canScan;
         _licence.Enabled = !offline;
         _buy.Visible = !string.IsNullOrEmpty(s.Str("buy_url")) && state != "licensed" && state != "managed";
-        _form?.Render(s, _state, headline);
-        Notify(s, days);
+        if (_form is { Visible: true }) _form.Render(s, _state);
+        if (Prefs.Notifications) Notify(s, days);
     }
 
     public static string Headline(JsonObject s)
@@ -133,10 +135,10 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (_form is null || _form.IsDisposed)
         {
-            _form = new StatusForm(this);
+            _form = new MainForm(this);
             _form.FormClosed += (_, _) => _form = null;
         }
-        _form.Render(_status, _state, Headline(_status));
+        _form.Render(_status, _state);
         _form.Show();
         if (_form.WindowState == FormWindowState.Minimized) _form.WindowState = FormWindowState.Normal;
         _form.Activate();
@@ -146,8 +148,14 @@ internal sealed class TrayContext : ApplicationContext
     public async Task ScanAsync(bool full)
     {
         var r = await AgentClient.ScanAsync(full);
-        _icon.ShowBalloonTip(4000, r.Bool("ok") ? "Scan started" : "Couldn't start the scan",
-            r.Str("message") ?? "", r.Bool("ok") ? ToolTipIcon.Info : ToolTipIcon.Warning);
+        if (_form is { Visible: true })
+        {
+            if (!r.Bool("ok"))
+                MessageBox.Show(_form, r.Str("message") ?? "Couldn't start the scan.", "CYBERFORT", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        else
+            _icon.ShowBalloonTip(4000, r.Bool("ok") ? "Scan started" : "Couldn't start the scan",
+                r.Str("message") ?? "", r.Bool("ok") ? ToolTipIcon.Info : ToolTipIcon.Warning);
         await RefreshAsync();
     }
 

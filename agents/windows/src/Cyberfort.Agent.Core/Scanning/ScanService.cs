@@ -23,23 +23,45 @@ public sealed class ScanService(ScanEngine engine, QuarantineVault vault, AgentS
 {
     public ScanPolicy Policy { get; set; } = new();
 
-    public ScanOutcome Scan(ScanType type, IEnumerable<string> roots)
+    /// <summary>Files and folders the user chose to skip. Read on every scan so changes apply at once.</summary>
+    public Func<IReadOnlyCollection<string>> Exclusions { get; set; } = () => [];
+
+    /// <summary>True when <paramref name="path"/> is an excluded file or lies inside an excluded folder.</summary>
+    public static bool IsExcluded(string path, IReadOnlyCollection<string> exclusions)
     {
+        foreach (var raw in exclusions)
+        {
+            var ex = raw.TrimEnd('\\', '/');
+            if (ex.Length == 0) continue;
+            if (path.Equals(ex, StringComparison.OrdinalIgnoreCase)) return true;
+            if (path.Length > ex.Length && path.StartsWith(ex, StringComparison.OrdinalIgnoreCase)
+                && path[ex.Length] is '\\' or '/') return true;
+        }
+        return false;
+    }
+
+    /// <param name="progress">Called before each location is scanned with (location, index, count).</param>
+    public ScanOutcome Scan(ScanType type, IEnumerable<string> roots, Action<string, int, int>? progress = null)
+    {
+        var exclusions = Exclusions();
         var id = Guid.NewGuid().ToString("N");
         var started = DateTimeOffset.UtcNow;
         var results = new List<FileResult>();
         long scanned = 0;
         string engineVersion = ScanEngine.Version;
         long? sigVersion = null, yaraVersion = null;
-        foreach (var root in roots.Distinct(StringComparer.OrdinalIgnoreCase))
+        var list = roots.Distinct(StringComparer.OrdinalIgnoreCase).Where(r => !IsExcluded(r, exclusions)).ToList();
+        for (var i = 0; i < list.Count; i++)
         {
+            var root = list[i];
             if (!Path.Exists(root))
             {
                 continue;
             }
+            progress?.Invoke(root, i, list.Count);
             var r = engine.Scan(root);
             scanned += r.ObjectsScanned;
-            results.AddRange(r.Results);
+            results.AddRange(exclusions.Count == 0 ? r.Results : r.Results.Where(x => !IsExcluded(x.Path, exclusions)));
             sigVersion = r.SignatureVersion;
             yaraVersion = r.YaraVersion;
         }

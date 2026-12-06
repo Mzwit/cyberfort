@@ -14,9 +14,9 @@ using Cyberfort.Agent.Core.Scanning;
 namespace Cyberfort.Agent.Service;
 
 /// <summary>
-/// Serves the tray app over a local named pipe (see <see cref="AgentPipe"/>). Signed-in users may read
-/// status, start a quick/full scan and activate a licence key; nothing here can disable protection,
-/// restore quarantined files or change settings.
+/// Serves the CYBERFORT app over a local named pipe (see <see cref="AgentPipe"/> for who may do what).
+/// Commands that lower protection check that the caller is an elevated administrator: the pipe client
+/// is impersonated at identification level and its token must hold the Administrators group enabled.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> log) : BackgroundService
@@ -79,7 +79,20 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
             try
             {
                 var req = JsonNode.Parse(Encoding.UTF8.GetString(buf, 0, n).Trim()) as JsonObject;
-                response = await DispatchAsync(req, timeout.Token);
+                var admin = false;
+                try
+                {
+                    pipe.RunAsClient(() =>
+                    {
+                        using var id = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
+                        admin = new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);
+                    });
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+                {
+                    admin = false; // client did not allow identification: treat as a standard user
+                }
+                response = await DispatchAsync(req, admin, timeout.Token);
             }
             catch (JsonException)
             {
@@ -97,23 +110,155 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
 
     private static JsonObject Error(string message) => new() { ["ok"] = false, ["message"] = message };
 
-    private async Task<JsonObject> DispatchAsync(JsonObject? req, CancellationToken ct)
+    private const string NeedsAdmin = "This change needs administrator approval.";
+
+    private async Task<JsonObject> DispatchAsync(JsonObject? req, bool admin, CancellationToken ct)
     {
         switch (req?["cmd"]?.GetValue<string>())
         {
             case "status":
                 return Status();
             case "scan":
-                if (!rt.IsProtected) return Error("Your trial has ended. Enter a licence key to scan again.");
-                if (rt.ScanRunning) return Error("A scan is already running.");
-                var type = req["type"]?.GetValue<string>() == "full" ? ScanType.Full : ScanType.Quick;
-                _ = rt.RunScanAsync(type, CancellationToken.None);
-                return new JsonObject { ["ok"] = true, ["message"] = $"{type} scan started." };
+                return StartScan(req);
             case "activate":
                 return await ActivateAsync(req["key"]?.GetValue<string>() ?? "", ct);
+            case "update_now":
+                if (rt.Backend is null) return Error("This installation is not connected to an update server.");
+                rt.RequestSync();
+                return Ok("Checking for updates…");
+            case "history":
+                return History();
+            case "clear_history":
+                rt.Store.ClearDetections();
+                return Ok("Threat history cleared.");
+            case "quarantine_list":
+                return QuarantineList();
+            case "quarantine_delete":
+                return QuarantineDelete(req["id"]?.GetValue<string>());
+            case "quarantine_restore":
+                if (!admin) return Error(NeedsAdmin, needsAdmin: true);
+                return QuarantineRestore(req["id"]?.GetValue<string>());
+            case "settings_set":
+                return SetSettings(req, admin);
             default:
                 return Error("unknown command");
         }
+    }
+
+    private static JsonObject Ok(string message) => new() { ["ok"] = true, ["message"] = message };
+
+    private static JsonObject Error(string message, bool needsAdmin) =>
+        new() { ["ok"] = false, ["message"] = message, ["needs_admin"] = needsAdmin };
+
+    private JsonObject StartScan(JsonObject req)
+    {
+        if (!rt.IsProtected) return Error("Your trial has ended. Enter a licence key to scan again.");
+        if (rt.ScanRunning) return Error("A scan is already running.");
+        var kind = req["type"]?.GetValue<string>();
+        if (kind == "custom")
+        {
+            var paths = (req["paths"] as JsonArray)?.Select(p => p?.GetValue<string>() ?? "")
+                .Where(p => p.Length is > 2 and < 1024 && Path.IsPathFullyQualified(p) && Path.Exists(p))
+                .Distinct(StringComparer.OrdinalIgnoreCase).Take(32).ToList() ?? [];
+            if (paths.Count == 0) return Error("Choose a file or folder that exists to scan.");
+            _ = rt.RunScanAsync(ScanType.Custom, CancellationToken.None, paths);
+            return Ok("Custom scan started.");
+        }
+        var type = kind == "full" ? ScanType.Full : ScanType.Quick;
+        _ = rt.RunScanAsync(type, CancellationToken.None);
+        return Ok($"{type} scan started.");
+    }
+
+    private JsonObject History()
+    {
+        var scans = new JsonArray();
+        foreach (var s in rt.Store.RecentScans(100))
+            scans.Add(new JsonObject
+            {
+                ["id"] = s.Id, ["type"] = s.ScanType, ["started_at"] = s.StartedAt, ["finished_at"] = s.FinishedAt,
+                ["objects"] = s.ObjectsScanned, ["threats"] = s.ThreatsFound, ["errors"] = s.Errors,
+            });
+        var detections = new JsonArray();
+        foreach (var d in rt.Store.RecentDetections(500))
+            detections.Add(new JsonObject
+            {
+                ["detected_at"] = d.DetectedAt, ["path"] = d.Path, ["threat_name"] = d.ThreatName,
+                ["verdict"] = d.Verdict, ["action"] = d.Action,
+            });
+        return new JsonObject { ["ok"] = true, ["scans"] = scans, ["detections"] = detections };
+    }
+
+    private JsonObject QuarantineList()
+    {
+        var items = new JsonArray();
+        try
+        {
+            foreach (var q in rt.Vault.List().OrderByDescending(q => q.QuarantinedAt))
+                items.Add(new JsonObject
+                {
+                    ["id"] = q.Id, ["original_path"] = q.OriginalPath, ["threat_name"] = q.ThreatName,
+                    ["size"] = q.Size, ["sha256"] = q.Sha256, ["quarantined_at"] = q.QuarantinedAt,
+                });
+        }
+        catch (ScanEngineException e)
+        {
+            return Error($"Couldn't read the quarantine: {e.Message}");
+        }
+        return new JsonObject { ["ok"] = true, ["items"] = items };
+    }
+
+    private JsonObject QuarantineDelete(string? id)
+    {
+        if (string.IsNullOrEmpty(id)) return Error("No item selected.");
+        try
+        {
+            rt.Vault.Delete(id);
+            log.LogInformation("Quarantined item {Id} deleted from the app", id);
+            rt.Store.Enqueue("events", AgentRuntime.EventJson("quarantine.deleted", "info", $"Quarantined item {id} deleted"));
+            return Ok("Deleted permanently.");
+        }
+        catch (ScanEngineException e)
+        {
+            return Error($"Couldn't delete it: {e.Message}");
+        }
+    }
+
+    private JsonObject QuarantineRestore(string? id)
+    {
+        if (string.IsNullOrEmpty(id)) return Error("No item selected.");
+        try
+        {
+            var path = rt.Vault.Restore(id);
+            // Don't let the restored file be quarantined again straight away by the next scan.
+            var s = rt.Settings;
+            if (!s.Exclusions.Contains(path, StringComparer.OrdinalIgnoreCase))
+                rt.SaveSettings(s with { Exclusions = [.. s.Exclusions, path] });
+            log.LogWarning("Quarantined item {Id} restored to {Path} by an administrator", id, path);
+            rt.Store.Enqueue("events", AgentRuntime.EventJson("quarantine.restored", "medium", $"Restored {path} from quarantine"));
+            return Ok($"Restored to {path}. It was added to your exclusions so it isn't caught again.");
+        }
+        catch (ScanEngineException e)
+        {
+            return Error($"Couldn't restore it: {e.Message}");
+        }
+    }
+
+    private JsonObject SetSettings(JsonObject req, bool admin)
+    {
+        var current = rt.Settings;
+        var realtime = req["realtime"]?.GetValue<bool>() ?? current.RealtimeEnabled;
+        var scheduled = req["scheduled_scans"]?.GetValue<bool>() ?? current.ScheduledScans;
+        var exclusions = req["exclusions"] is JsonArray arr
+            ? arr.Select(x => x?.GetValue<string>()?.Trim() ?? "")
+                .Where(x => x.Length is > 2 and < 1024 && Path.IsPathFullyQualified(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase).Take(200).ToList()
+            : current.Exclusions;
+        var lowers = (!realtime && current.RealtimeEnabled) || (!scheduled && current.ScheduledScans)
+                     || exclusions.Any(x => !current.Exclusions.Contains(x, StringComparer.OrdinalIgnoreCase));
+        if (lowers && !admin) return Error(NeedsAdmin, needsAdmin: true);
+        rt.SaveSettings(new UserSettings(realtime, scheduled, exclusions));
+        log.LogInformation("Settings changed: realtime={Realtime} scheduled={Scheduled} exclusions={Count}", realtime, scheduled, exclusions.Count);
+        return Ok("Settings saved.");
     }
 
     private async Task<JsonObject> ActivateAsync(string key, CancellationToken ct)
@@ -143,6 +288,12 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
         }
     }
 
+    private int QuarantineCount()
+    {
+        try { return rt.Vault.List().Count; }
+        catch (ScanEngineException) { return 0; }
+    }
+
     /// <summary>The backend's {"detail": "..."} message, without the status prefix.</summary>
     private static string Detail(string message)
     {
@@ -162,6 +313,7 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
     {
         var now = DateTimeOffset.UtcNow;
         var e = rt.Entitlement;
+        var settings = rt.Settings;
         var detections = new JsonArray();
         foreach (var d in rt.Store.RecentDetections(10))
             detections.Add(new JsonObject
@@ -184,12 +336,29 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
             ["licence_expires_at"] = e.LicenceExpiresAt,
             ["licence_hint"] = e.LicenceHint,
             ["registered"] = rt.Credentials() is not null,
-            ["realtime"] = rt.Options.RealtimeMonitoring && e.IsProtectedAt(now),
+            ["realtime"] = rt.RealtimeActive,
+            ["realtime_policy"] = rt.Options.RealtimeMonitoring,
             ["scan_running"] = rt.ScanRunning,
+            ["scan_progress"] = rt.Progress is { } p ? new JsonObject
+            {
+                ["type"] = p.Type.ToString().ToLowerInvariant(), ["started_at"] = p.StartedAt, ["location"] = p.Location,
+                ["index"] = p.Index, ["count"] = p.Count,
+            } : null,
+            ["last_scan_result"] = rt.Store.GetSetting("last_scan_result") is { } lr ? JsonNode.Parse(lr) : null,
+            ["settings"] = new JsonObject
+            {
+                ["realtime"] = settings.RealtimeEnabled, ["scheduled_scans"] = settings.ScheduledScans,
+                ["exclusions"] = new JsonArray([.. settings.Exclusions.Select(x => (JsonNode?)JsonValue.Create(x))]),
+                ["quick_scan_cron"] = rt.Options.QuickScanCron, ["full_scan_cron"] = rt.Options.FullScanCron,
+            },
+            ["engine_version"] = ScanEngine.Version,
+            ["last_sync_at"] = rt.LastSyncAt,
+            ["last_sync_error"] = rt.LastSyncError,
+            ["last_update_check_at"] = rt.LastContentCheckAt,
             ["last_quick_scan"] = rt.Store.LastScanFinished("quick"),
             ["last_full_scan"] = rt.Store.LastScanFinished("full"),
             ["detection_count"] = rt.Store.DetectionCount(),
-            ["quarantined"] = rt.Vault.List().Count,
+            ["quarantined"] = QuarantineCount(),
             ["content"] = content,
             ["recent_detections"] = detections,
             ["site_url"] = site,

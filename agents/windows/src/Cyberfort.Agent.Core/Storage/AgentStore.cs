@@ -126,6 +126,8 @@ public sealed class AgentStore : IDisposable
              "DELETE FROM detections WHERE id NOT IN (SELECT id FROM detections ORDER BY id DESC LIMIT 500)",
              ("$d", DateTimeOffset.UtcNow.ToString("O")), ("$p", path), ("$t", threatName), ("$v", verdict), ("$a", action));
 
+    public void ClearDetections() => Exec("DELETE FROM detections");
+
     public IReadOnlyList<Detection> RecentDetections(int max)
     {
         lock (_gate)
@@ -138,6 +140,28 @@ public sealed class AgentStore : IDisposable
             while (rd.Read())
                 list.Add(new Detection(DateTimeOffset.Parse(rd.GetString(0), System.Globalization.CultureInfo.InvariantCulture),
                     rd.GetString(1), rd.GetString(2), rd.GetString(3), rd.GetString(4)));
+            return list;
+        }
+    }
+
+    public sealed record ScanSummary(string Id, string ScanType, DateTimeOffset StartedAt, DateTimeOffset FinishedAt,
+        long ObjectsScanned, long ThreatsFound, long Errors);
+
+    /// <summary>Newest first; real-time single-file checks are left out (they would flood the list).</summary>
+    public IReadOnlyList<ScanSummary> RecentScans(int max)
+    {
+        lock (_gate)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "SELECT id,scan_type,started_at,finished_at,objects_scanned,threats_found,errors FROM scans " +
+                              "WHERE scan_type <> 'realtime' ORDER BY finished_at DESC LIMIT $m";
+            cmd.Parameters.AddWithValue("$m", max);
+            using var rd = cmd.ExecuteReader();
+            var list = new List<ScanSummary>();
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            while (rd.Read())
+                list.Add(new ScanSummary(rd.GetString(0), rd.GetString(1), DateTimeOffset.Parse(rd.GetString(2), ci),
+                    DateTimeOffset.Parse(rd.GetString(3), ci), rd.GetInt64(4), rd.GetInt64(5), rd.GetInt64(6)));
             return list;
         }
     }

@@ -16,7 +16,9 @@ internal static class AgentClient
         try
         {
             using var cts = new CancellationTokenSource(timeoutMs);
-            await using var pipe = new NamedPipeClientStream(".", AgentPipe.Name, PipeDirection.InOut, PipeOptions.Asynchronous);
+            // Identification lets the service check whether this window runs elevated (for admin-only changes).
+            await using var pipe = new NamedPipeClientStream(".", AgentPipe.Name, PipeDirection.InOut, PipeOptions.Asynchronous,
+                System.Security.Principal.TokenImpersonationLevel.Identification);
             await pipe.ConnectAsync(cts.Token);
             var req = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request) + "\n");
             await pipe.WriteAsync(req, cts.Token);
@@ -36,6 +38,42 @@ internal static class AgentClient
     public static Task<JsonObject> StatusAsync() => SendAsync(new { cmd = "status" });
     public static Task<JsonObject> ScanAsync(bool full) => SendAsync(new { cmd = "scan", type = full ? "full" : "quick" });
     public static Task<JsonObject> ActivateAsync(string key) => SendAsync(new { cmd = "activate", key }, 30000);
+    public static Task<JsonObject> CustomScanAsync(IEnumerable<string> paths) => SendAsync(new { cmd = "scan", type = "custom", paths });
+    public static Task<JsonObject> UpdateNowAsync() => SendAsync(new { cmd = "update_now" });
+    public static Task<JsonObject> HistoryAsync() => SendAsync(new { cmd = "history" }, 15000);
+    public static Task<JsonObject> ClearHistoryAsync() => SendAsync(new { cmd = "clear_history" });
+    public static Task<JsonObject> QuarantineAsync() => SendAsync(new { cmd = "quarantine_list" }, 15000);
+    public static Task<JsonObject> DeleteQuarantinedAsync(string id) => SendAsync(new { cmd = "quarantine_delete", id }, 15000);
+
+    /// <summary>
+    /// Sends a request that may need administrator rights. If the service says so, the same request is
+    /// re-sent from a short-lived elevated copy of this app (Windows asks the user for approval).
+    /// </summary>
+    public static async Task<JsonObject> SendWithElevationAsync(JsonObject request)
+    {
+        var r = await SendAsync(request, 30000);
+        if (r.Bool("ok") || !r.Bool("needs_admin")) return r;
+        var arg = Convert.ToBase64String(Encoding.UTF8.GetBytes(request.ToJsonString()));
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, $"--admin {arg}")
+            {
+                UseShellExecute = true, Verb = "runas",
+            });
+            if (p is null) return new JsonObject { ["ok"] = false, ["message"] = "Couldn't ask Windows for administrator approval." };
+            await p.WaitForExitAsync();
+            return p.ExitCode == 0
+                ? new JsonObject { ["ok"] = true, ["message"] = "Done." , ["elevated"] = true }
+                : new JsonObject { ["ok"] = false, ["message"] = "The change wasn't made.", ["elevated"] = true };
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return new JsonObject { ["ok"] = false, ["message"] = "Administrator approval was cancelled, so nothing was changed." };
+        }
+    }
+
+    /// <summary>Commands the elevated helper (--admin) is allowed to send.</summary>
+    public static readonly string[] AdminCommands = ["quarantine_restore", "settings_set"];
 
     /// <summary>Asks the already-running tray instance to show its window.</summary>
     public static void SignalOpen()

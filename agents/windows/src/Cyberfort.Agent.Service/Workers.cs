@@ -66,19 +66,22 @@ public sealed class SyncWorker(AgentRuntime rt, ILogger<SyncWorker> log) : Backg
             }
             catch (HttpRequestException e)
             {
+                rt.LastSyncError = "Can't reach the CYBERFORT server. Check your internet connection.";
                 log.LogInformation("Backend unreachable ({Message}); will retry. Pending uploads: {Count}", e.Message, rt.Store.OutboxCount());
             }
             catch (TaskCanceledException) when (!ct.IsCancellationRequested)
             {
+                rt.LastSyncError = "The CYBERFORT server took too long to answer. Retrying.";
                 log.LogInformation("Backend request timed out; will retry");
             }
             catch (BackendException e)
             {
+                rt.LastSyncError = $"The CYBERFORT server refused the request ({(int?)e.Status}). Retrying.";
                 log.LogWarning("Backend error: {Message}", e.Message);
             }
             // Sleep until the next flush, or earlier when a licence was activated or a sync was requested.
             if (await rt.SyncNow.WaitAsync(TimeSpan.FromSeconds(rt.Options.OutboxFlushSeconds), ct))
-                nextHeartbeat = nextContent = DateTimeOffset.MinValue;
+                nextHeartbeat = nextContent = nextEnrolAttempt = DateTimeOffset.MinValue;
         }
     }
 
@@ -99,7 +102,9 @@ public sealed class SyncWorker(AgentRuntime rt, ILogger<SyncWorker> log) : Backg
     /// <summary>Downloads newer signed content (signatures, YARA rules, ML model) and installs it.</summary>
     private async Task UpdateContentAsync(CancellationToken ct)
     {
-        foreach (var p in await rt.Backend!.GetContentAsync(ct))
+        var packages = await rt.Backend!.GetContentAsync(ct);
+        rt.LastContentCheckAt = DateTimeOffset.UtcNow;
+        foreach (var p in packages)
         {
             if (p.Component is not ("signatures" or "yara" or "ml_model")) continue;
             if (rt.ContentVersions.TryGetValue(p.Component, out var have) && have >= p.Version) continue;
@@ -130,7 +135,7 @@ public sealed class SyncWorker(AgentRuntime rt, ILogger<SyncWorker> log) : Backg
             os_build = os.DisplayVersion,
             protection = new
             {
-                realtime_protection = rt.Options.RealtimeMonitoring && rt.IsProtected,
+                realtime_protection = rt.RealtimeActive,
                 os_defender_active = d.RealTimeProtectionEnabled,
                 engine_version = ScanEngine.Version,
                 last_quick_scan_at = rt.Store.LastScanFinished("quick"),
@@ -138,6 +143,8 @@ public sealed class SyncWorker(AgentRuntime rt, ILogger<SyncWorker> log) : Backg
             },
         };
         var resp = await rt.Backend!.HeartbeatAsync(hb, ct);
+        rt.LastSyncAt = DateTimeOffset.UtcNow;
+        rt.LastSyncError = null;
         if (resp.Entitlement is not null) rt.SaveEntitlement(resp.Entitlement);
         if (resp.PolicyVersion is int v && rt.Store.GetSetting("policy_version") != v.ToString(System.Globalization.CultureInfo.InvariantCulture))
         {
@@ -188,7 +195,7 @@ public sealed class ScheduledScanWorker(AgentRuntime rt, ILogger<ScheduledScanWo
             var now = DateTimeOffset.UtcNow;
             try
             {
-                if (!rt.IsProtected || rt.ScanRunning) { }
+                if (!rt.IsProtected || rt.ScanRunning || !rt.Settings.ScheduledScans) { }
                 else if (Schedule.IsDue(rt.Options.FullScanCron, rt.Store.LastScanFinished("full"), rt.InstalledAt, now))
                     await rt.RunScanAsync(ScanType.Full, ct);
                 else if (Schedule.IsDue(rt.Options.QuickScanCron, rt.Store.LastScanFinished("quick"), rt.InstalledAt, now))
@@ -215,15 +222,16 @@ public sealed class RealtimeWorker(AgentRuntime rt, ILogger<RealtimeWorker> log)
         if (!rt.Options.RealtimeMonitoring) return;
         while (!ct.IsCancellationRequested)
         {
-            if (!rt.IsProtected)
+            if (!rt.IsProtected || !rt.Settings.RealtimeEnabled)
             {
-                await Task.Delay(TimeSpan.FromSeconds(30), ct);
+                await Task.Delay(TimeSpan.FromSeconds(5), ct);
                 continue;
             }
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
             await RunProtectedAsync(stop, ct);
             if (!ct.IsCancellationRequested)
-                log.LogWarning("Real-time protection paused: the trial has ended and no licence is active");
+                log.LogWarning(rt.IsProtected ? "Real-time protection turned off in Settings"
+                    : "Real-time protection paused: the trial has ended and no licence is active");
         }
     }
 
@@ -251,7 +259,7 @@ public sealed class RealtimeWorker(AgentRuntime rt, ILogger<RealtimeWorker> log)
         var knownRemovable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            while (!ct.IsCancellationRequested && rt.IsProtected)
+            while (!ct.IsCancellationRequested && rt.IsProtected && rt.Settings.RealtimeEnabled)
             {
                 var current = ScanTargets.Removable();
                 foreach (var drive in current.Where(d => knownRemovable.Add(d)))
