@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
     database_url: str = "postgresql+psycopg://cyberfort:devpass@localhost:5432/cyberfort"
     redis_url: str | None = None
+    # Single-process deployments (one free web instance) may keep rate-limit counters in memory.
+    single_instance: bool = False
 
     # JWT signing. HS256 with a >=32 byte secret; key id allows rotation.
     jwt_secret: str = _INSECURE_DEV_SECRET
@@ -137,8 +139,9 @@ class Settings(BaseSettings):
         if self.environment == "production":
             if self.jwt_secret == _INSECURE_DEV_SECRET or len(self.jwt_secret) < 32:
                 raise ValueError("CYBERFORT_JWT_SECRET must be set to a strong (>=32 char) secret in production")
-            if not self.redis_url:
-                raise ValueError("CYBERFORT_REDIS_URL is required in production (shared rate limiting)")
+            if not self.redis_url and not self.single_instance:
+                raise ValueError("CYBERFORT_REDIS_URL is required in production (shared rate limiting); "
+                                 "set CYBERFORT_SINGLE_INSTANCE=true only for a one-process deployment")
         return self
 
 

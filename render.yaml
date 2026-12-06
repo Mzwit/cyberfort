@@ -1,6 +1,5 @@
-# Render Blueprint: CYBERFORT API + admin portal as ONE free web service, plus a free Key Value (Redis)
-# for rate limiting. The database is external (Neon free Postgres; Render's free Postgres is deleted
-# after 30 days). See docs/operations/free-hosting.md.
+# Render Blueprint: CYBERFORT website, API and admin console as ONE free web service.
+# The database is external (Neon free Postgres; Render's free Postgres is deleted after 30 days). See docs/operations/free-hosting.md.
 services:
   - type: web
     name: cyberfort
@@ -17,11 +16,10 @@ services:
         sync: false            # paste the Neon connection string when creating the Blueprint
       - key: CYBERFORT_JWT_SECRET
         generateValue: true
-      - key: CYBERFORT_REDIS_URL
-        fromService:
-          type: keyvalue
-          name: cyberfort-kv
-          property: connectionString
+      # One process, so rate-limit counters stay in memory (Render allows only one free Key Value per
+      # workspace). With a Key Value instance, set CYBERFORT_REDIS_URL instead and drop this.
+      - key: CYBERFORT_SINGLE_INSTANCE
+        value: "true"
       - key: CYBERFORT_TRUST_FORWARDED_FOR
         value: "true"
       - key: FORWARDED_ALLOW_IPS
@@ -75,7 +73,3 @@ services:
         sync: false
       - key: CYBERFORT_BOOTSTRAP_PASSWORD
         sync: false
-  - type: keyvalue
-    name: cyberfort-kv
-    plan: free
-    ipAllowList: []            # private network only

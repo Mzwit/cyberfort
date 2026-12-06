@@ -63,3 +63,11 @@ def test_bootstrap_owner_only_when_empty(db, monkeypatch, capsys):
                      "--password-env", "BOOT_PW"]) == 0
     assert "users already exist" in capsys.readouterr().out
     assert db.query(User).filter(User.email == "again@example.com").count() == 0
+
+
+def test_production_needs_redis_unless_single_instance():
+    import pytest
+    secret = "x" * 40
+    with pytest.raises(ValueError, match="REDIS_URL"):
+        Settings(environment="production", jwt_secret=secret, redis_url=None)
+    assert Settings(environment="production", jwt_secret=secret, redis_url=None, single_instance=True).single_instance
