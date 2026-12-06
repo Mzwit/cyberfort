@@ -30,7 +30,7 @@ def _gh_headers(accept: str = "application/vnd.github+json") -> dict:
 
 
 def latest_installer() -> dict | None:
-    """{"id", "name", "version"} of the newest published release's installer asset (cached 10 minutes)."""
+    """{"id", "name", "version"} of the newest published installer asset (cached 10 minutes)."""
     s = get_settings()
     if not s.download_repo:
         return None
@@ -40,13 +40,19 @@ def latest_installer() -> dict | None:
             return hit[1]
     found = None
     try:
-        r = httpx.get(f"{_GH}/repos/{s.download_repo}/releases/latest", headers=_gh_headers(), timeout=10)
+        # Newest published release that already has the installer: a release published from the web page
+        # gets its files from CI some minutes later, and the previous installer stays available meanwhile.
+        r = httpx.get(f"{_GH}/repos/{s.download_repo}/releases", params={"per_page": 10}, headers=_gh_headers(), timeout=10)
         if r.status_code == 200:
-            rel = r.json()
-            for a in rel.get("assets", []):
-                if a["name"].startswith(s.download_asset_prefix) and a["name"].lower().endswith(".exe"):
-                    found = {"id": a["id"], "name": a["name"], "version": rel.get("tag_name"),
-                             "size": a.get("size")}
+            for rel in r.json():
+                if rel.get("draft") or rel.get("prerelease"):
+                    continue
+                for a in rel.get("assets", []):
+                    if a["name"].startswith(s.download_asset_prefix) and a["name"].lower().endswith(".exe"):
+                        found = {"id": a["id"], "name": a["name"], "version": rel.get("tag_name"),
+                                 "size": a.get("size")}
+                        break
+                if found:
                     break
         elif r.status_code != 404:
             logger.warning("GitHub releases lookup returned %s", r.status_code)

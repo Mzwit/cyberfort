@@ -277,3 +277,29 @@ def test_portal_under_console_prefix(tmp_path, monkeypatch):
         assert c.get("/console/devices").text == '<div id="root"></div>'
         assert c.get("/console/assets/a.js").status_code == 200
         assert c.get("/console", follow_redirects=False).headers["location"] == "/console/"
+
+
+def test_installer_comes_from_newest_release_that_has_it(monkeypatch):
+    from app.api.routes import public
+
+    s = get_settings()
+    monkeypatch.setattr(s, "download_repo", "acme/cf-pick")
+    public._cache.clear()
+    releases = [
+        {"tag_name": "v1.2.0", "draft": True, "assets": [{"id": 1, "name": "CyberfortSetup-1.2.0.exe"}]},
+        {"tag_name": "v1.1.0", "draft": False, "assets": []},  # just published, CI still attaching files
+        {"tag_name": "v1.0.0", "draft": False, "assets": [{"id": 3, "name": "notes.txt"},
+                                                          {"id": 4, "name": "CyberfortSetup-1.0.0.exe", "size": 9}]},
+    ]
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return releases
+
+    monkeypatch.setattr(public.httpx, "get", lambda *a, **k: R())
+    try:
+        assert public.latest_installer() == {"id": 4, "name": "CyberfortSetup-1.0.0.exe", "version": "v1.0.0", "size": 9}
+    finally:
+        public._cache.clear()
