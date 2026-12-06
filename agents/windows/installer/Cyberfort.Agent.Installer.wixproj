@@ -12,7 +12,9 @@
     <!-- Edition=Consumer: start the service at install (publish folder must contain consumer.json). -->
     <OutputName Condition="'$(Edition)' == 'Consumer'">cyberfort-consumer-$(ProductVersion)-x64</OutputName>
     <DefineConstants Condition="'$(Edition)' == 'Consumer'">$(DefineConstants);Consumer=1</DefineConstants>
-    <SuppressIces>ICE61</SuppressIces>
+    <!-- ICE38/43/57: per-machine package, so the Start menu shortcut goes to the all-users menu; the
+         per-user checks do not apply. -->
+    <SuppressIces>ICE61;ICE38;ICE43;ICE57</SuppressIces>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
