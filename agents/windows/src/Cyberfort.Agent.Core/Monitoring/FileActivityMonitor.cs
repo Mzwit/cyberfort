@@ -34,8 +34,17 @@ public sealed class FileActivityMonitor : IDisposable
             w.Changed += (_, e) => Touch(e.FullPath);
             w.Renamed += (_, e) => Touch(e.FullPath);
             w.Error += (_, e) => _log.LogWarning(e.GetException(), "File watcher overflow on {Folder}; a full scan of it is recommended", f);
-            w.EnableRaisingEvents = true;
-            _watchers.Add(w);
+            try
+            {
+                w.EnableRaisingEvents = true;
+                _watchers.Add(w);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                // One unwatchable folder (broken junction, ACL) must not take down on-access monitoring.
+                _log.LogWarning("Cannot watch {Folder}: {Message}", f, e.Message);
+                w.Dispose();
+            }
         }
         _timer = new Timer(_ => Flush(), null, TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500));
     }

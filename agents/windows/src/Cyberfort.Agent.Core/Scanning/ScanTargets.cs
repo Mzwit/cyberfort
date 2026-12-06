@@ -18,6 +18,8 @@ public static class ScanTargets
         {
             foreach (var profile in Directory.EnumerateDirectories(users))
             {
+                // "All Users" / "Default User" are compatibility junctions, not real profiles.
+                if (new DirectoryInfo(profile).Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
                 list.Add(Path.Combine(profile, "Downloads"));
                 list.Add(Path.Combine(profile, "Desktop"));
                 list.Add(Path.Combine(profile, "AppData", "Local", "Temp"));
