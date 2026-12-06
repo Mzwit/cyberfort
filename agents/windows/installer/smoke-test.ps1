@@ -36,8 +36,8 @@ Copy-Item (Join-Path $Fixtures 'signatures.pkg'), (Join-Path $Fixtures 'yara.pkg
 $scanDir = Join-Path $env:TEMP ('cf-scan-' + [guid]::NewGuid())
 New-Item -ItemType Directory $scanDir | Out-Null
 [IO.File]::WriteAllText((Join-Path $scanDir 'eicar.com'), 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*')
-Push-Location $dir
-$out = & .\CyberfortAgent.exe scan $scanDir 2>&1 | Out-String
+Push-Location $env:TEMP
+$out = & (Join-Path $dir 'CyberfortAgent.exe') scan $scanDir 2>&1 | Out-String
 $code = $LASTEXITCODE
 Pop-Location
 Write-Host $out
@@ -46,7 +46,12 @@ if ($code -ne 1 -or $out -notmatch 'EICAR') { Fail "installed agent did not dete
 Start-Service CyberfortSvc
 (Get-Service CyberfortSvc).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
 Start-Sleep 5
-if ((Get-Service CyberfortSvc).Status -ne 'Running') { Fail 'service stopped after start' }
+if ((Get-Service CyberfortSvc).Status -ne 'Running') {
+  Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-5) } -MaxEvents 20 -ErrorAction SilentlyContinue |
+    Where-Object { $_.ProviderName -match 'Cyberfort|\.NET Runtime|Application Error' } |
+    ForEach-Object { Write-Host "::error title=event $($_.ProviderName)::$(($_.Message -replace "`r", '' -replace "`n", ' ').Substring(0, [Math]::Min(1500, $_.Message.Length)))" }
+  Fail 'service stopped after start'
+}
 Write-Host "Service runs with configured keys"
 
 # Uninstall.

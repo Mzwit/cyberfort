@@ -11,7 +11,12 @@ using Cyberfort.Agent.Service;
 //   CyberfortAgent.exe scan <path>             on-demand scan from the console
 //   CyberfortAgent.exe quarantine list | restore <id>
 
-var builder = Host.CreateApplicationBuilder(args.Length > 0 && args[0] is "enroll" or "scan" or "quarantine" ? [] : args);
+// Content root = install folder: a Windows service starts in System32, where appsettings.json is not found.
+var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+{
+    Args = args.Length > 0 && args[0] is "enroll" or "scan" or "quarantine" ? [] : args,
+    ContentRootPath = AppContext.BaseDirectory,
+});
 builder.Services.AddWindowsService(o => o.ServiceName = "CyberfortSvc");
 builder.Services.Configure<AgentOptions>(builder.Configuration.GetSection("Agent"));
 builder.Services.AddSingleton<AgentRuntime>();
