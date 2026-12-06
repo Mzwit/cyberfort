@@ -3,7 +3,11 @@ param([Parameter(Mandatory)][string]$Msi, [Parameter(Mandatory)][string]$Fixture
 $ErrorActionPreference = 'Stop'
 # The scan step expects exit code 1 (threat found); do not turn native exit codes into exceptions.
 $PSNativeCommandUseErrorActionPreference = $false
-trap { Write-Host "::error::smoke test exception at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"; exit 1 }
+function Dump-Events {
+  Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2, 3; StartTime = (Get-Date).AddMinutes(-10) } -MaxEvents 15 -ErrorAction SilentlyContinue |
+    ForEach-Object { $m = ($_.Message -replace "`r", '' -replace "`n", ' '); Write-Host "::error title=event $($_.ProviderName)::$($m.Substring(0, [Math]::Min(1800, $m.Length)))" }
+}
+trap { Write-Host "::error::smoke test exception at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"; Dump-Events; exit 1 }
 function Fail($m) { Write-Host "::error::$m"; exit 1 }
 function Msi($argList) {
   $p = Start-Process msiexec.exe -ArgumentList $argList -Wait -PassThru
@@ -44,12 +48,9 @@ Write-Host $out
 if ($code -ne 1 -or $out -notmatch 'EICAR') { Fail "installed agent did not detect EICAR (exit $code)" }
 
 Start-Service CyberfortSvc
-(Get-Service CyberfortSvc).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
-Start-Sleep 5
+Start-Sleep 10
 if ((Get-Service CyberfortSvc).Status -ne 'Running') {
-  Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-5) } -MaxEvents 20 -ErrorAction SilentlyContinue |
-    Where-Object { $_.ProviderName -match 'Cyberfort|\.NET Runtime|Application Error' } |
-    ForEach-Object { Write-Host "::error title=event $($_.ProviderName)::$(($_.Message -replace "`r", '' -replace "`n", ' ').Substring(0, [Math]::Min(1500, $_.Message.Length)))" }
+  Dump-Events
   Fail 'service stopped after start'
 }
 Write-Host "Service runs with configured keys"
