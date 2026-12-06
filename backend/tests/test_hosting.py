@@ -71,3 +71,19 @@ def test_production_needs_redis_unless_single_instance():
     with pytest.raises(ValueError, match="REDIS_URL"):
         Settings(environment="production", jwt_secret=secret, redis_url=None)
     assert Settings(environment="production", jwt_secret=secret, redis_url=None, single_instance=True).single_instance
+
+
+def test_ensure_consumer_org_creates_or_finds_the_slug(db, monkeypatch, capsys):
+    import json
+
+    from app import cli
+    from app.models import Organisation
+
+    monkeypatch.setattr(get_settings(), "consumer_org_slug", "consumer-test-slug")
+    assert cli.main(["ensure-consumer-org"]) == 0
+    first = json.loads(capsys.readouterr().out)
+    # The test database holds several organisations, so a separate consumer organisation is created.
+    assert first == {"ok": "created", "slug": "consumer-test-slug"}
+    assert db.query(Organisation).filter(Organisation.slug == "consumer-test-slug").count() == 1
+    assert cli.main(["ensure-consumer-org"]) == 0
+    assert json.loads(capsys.readouterr().out)["ok"] == "exists"

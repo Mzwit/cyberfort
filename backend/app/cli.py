@@ -32,6 +32,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="do nothing if any user exists (for hosts that run this on every start)")
     co.add_argument("--password-env", metavar="VAR",
                     help="read the password from this environment variable instead of prompting")
+    sub.add_parser("ensure-consumer-org", help="make sure CYBERFORT_CONSUMER_ORG_SLUG names an organisation "
+                   "(renames the only one, or creates it) so the public download can self-enrol")
     isync = sub.add_parser("intel-sync", help="synchronise vulnerability feeds")
     isync.add_argument("source", choices=["nvd", "kev", "epss", "android", "msrc", "all"])
     sub.add_parser("intel-match", help="re-assess all active devices against the CVE database")
@@ -70,7 +72,9 @@ def main(argv: list[str] | None = None) -> int:
             except HTTPException as e:
                 print(e.detail, file=sys.stderr)
                 return 1
-            org = Organisation(name=args.org, slug=slugify(args.org))
+            consumer = get_settings().consumer_org_slug
+            taken = consumer and db.scalar(select(Organisation.id).where(Organisation.slug == consumer))
+            org = Organisation(name=args.org, slug=consumer if consumer and not taken else slugify(args.org))
             db.add(org)
             db.flush()
             u = User(organisation_id=org.id, email=args.email.lower(), password_hash=hash_password(pw), role="owner")
@@ -80,6 +84,8 @@ def main(argv: list[str] | None = None) -> int:
                          target_type="user", target_id=u.id)
             db.commit()
             print(json.dumps({"organisation_id": str(org.id), "user_id": str(u.id)}))
+        elif args.cmd == "ensure-consumer-org":
+            print(json.dumps(_ensure_consumer_org(db)))
         elif args.cmd == "intel-sync":
             from app.intel import sync
             jobs = {"kev": sync.sync_kev, "nvd": sync.sync_nvd, "epss": sync.sync_epss, "android": sync.sync_android,
@@ -158,3 +164,25 @@ def _scheduler(once: bool) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def _ensure_consumer_org(db) -> dict:
+    """Older owner bootstraps gave the organisation a random slug, so the consumer slug matched nothing and
+    every self-enrolment answered 404. A single-organisation install adopts the consumer slug; otherwise a
+    separate consumer organisation is created."""
+    slug = get_settings().consumer_org_slug
+    if not slug:
+        return {"skipped": "CYBERFORT_CONSUMER_ORG_SLUG not set"}
+    if db.scalar(select(Organisation.id).where(Organisation.slug == slug)):
+        return {"ok": "exists", "slug": slug}
+    orgs = list(db.scalars(select(Organisation).limit(2)))
+    if len(orgs) == 1:
+        orgs[0].slug = slug
+        action = "renamed"
+    else:
+        db.add(Organisation(name=slug.upper(), slug=slug))
+        action = "created"
+    audit.record(db, action="organisation.consumer_slug", actor_type="system", target_type="organisation",
+                 target_id=slug, details={"action": action})
+    db.commit()
+    return {"ok": action, "slug": slug}
