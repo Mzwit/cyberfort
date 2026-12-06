@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { api, qs } from "../api/client";
 import type { EventPage, SecurityEvent } from "../api/types";
 import { Badge, Empty, ErrorBox, Loading, Page, fmtDate } from "../components/ui";
+import { Activity } from "../components/icons";
 
 export function Events() {
   const [items, setItems] = useState<SecurityEvent[]>([]);
@@ -28,7 +29,7 @@ export function Events() {
   }, []);
 
   return (
-    <Page title="Security events">
+    <Page title="Security events" icon={Activity}>
       <ErrorBox error={error} />
       {!loading && items.length === 0 && !error && <Empty>No events reported.</Empty>}
       {items.length > 0 && (

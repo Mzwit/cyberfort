@@ -1,6 +1,7 @@
 import type { AiModel, ContentPackage, IntelSource } from "../api/types";
 import { Badge, Card, Empty, ErrorBox, Page, ago, fmtDate } from "../components/ui";
 import { useApi } from "../components/useApi";
+import { BadgeCheck, Cpu, Package, Radar } from "../components/icons";
 
 function metric(m: Record<string, unknown> | null, path: string[]): string {
   let v: unknown = m;
@@ -13,8 +14,8 @@ export function Content() {
   const packages = useApi<ContentPackage[]>("/content-packages");
   const models = useApi<AiModel[]>("/ai-models");
   return (
-    <Page title="Content and intelligence">
-      <Card title="Vulnerability feeds">
+    <Page title="Content and intelligence" icon={Package}>
+      <Card title="Vulnerability feeds" icon={Radar}>
         <ErrorBox error={sources.error} />
         {sources.data?.length === 0 && <Empty>No feed has run yet. Start the intel scheduler on the backend.</Empty>}
         {sources.data && sources.data.length > 0 && (
@@ -34,7 +35,7 @@ export function Content() {
           </table>
         )}
       </Card>
-      <Card title="Signed content packages">
+      <Card title="Signed content packages" icon={BadgeCheck}>
         <ErrorBox error={packages.error} />
         {packages.data?.length === 0 && <Empty>No packages published.</Empty>}
         {packages.data && packages.data.length > 0 && (
@@ -52,7 +53,7 @@ export function Content() {
           </table>
         )}
       </Card>
-      <Card title="ML model registry">
+      <Card title="ML model registry" icon={Cpu}>
         <p className="muted">
           A model reaches devices only after its quality gates pass, an owner approves it, and it is signed and published. ML
           findings are always shown as suspicious, never malicious.

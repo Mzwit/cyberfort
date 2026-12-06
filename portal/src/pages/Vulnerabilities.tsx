@@ -5,6 +5,7 @@ import type { Vulnerability } from "../api/types";
 import { ErrorBox, Loading, Page } from "../components/ui";
 import { useApi } from "../components/useApi";
 import { VulnTable } from "../components/VulnTable";
+import { ShieldAlert } from "../components/icons";
 
 export function Vulnerabilities() {
   const [params] = useSearchParams();
@@ -17,7 +18,7 @@ export function Vulnerabilities() {
   );
   const rows = (data ?? []).filter((v) => !cve || v.cve_id.toUpperCase().includes(cve.trim().toUpperCase()));
   return (
-    <Page title="Vulnerabilities">
+    <Page title="Vulnerabilities" icon={ShieldAlert}>
       <div className="filters">
         <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="open">Open (affected + needs review)</option>

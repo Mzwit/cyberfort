@@ -4,6 +4,7 @@ import type { Threat } from "../api/types";
 import { ThreatTable } from "../components/ThreatTable";
 import { ErrorBox, Loading, Page } from "../components/ui";
 import { useApi } from "../components/useApi";
+import { Bug } from "../components/icons";
 
 export function Threats() {
   const [status, setStatus] = useState("active");
@@ -11,6 +12,7 @@ export function Threats() {
   return (
     <Page
       title="Threats"
+      icon={Bug}
       actions={
         <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="active">Active</option>

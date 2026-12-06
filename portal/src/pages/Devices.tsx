@@ -4,6 +4,7 @@ import { qs } from "../api/client";
 import type { Device } from "../api/types";
 import { Badge, Empty, ErrorBox, Flag, Loading, Page, ago } from "../components/ui";
 import { useApi } from "../components/useApi";
+import { MonitorSmartphone } from "../components/icons";
 
 export function Devices() {
   const [status, setStatus] = useState("active");
@@ -11,6 +12,7 @@ export function Devices() {
   return (
     <Page
       title="Devices"
+      icon={MonitorSmartphone}
       actions={
         <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="active">Active</option>

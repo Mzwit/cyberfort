@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import type { DashboardSummary } from "../api/types";
 import { Badge, Card, Empty, ErrorBox, Loading, Page, Stat, fmtDate } from "../components/ui";
 import { useApi } from "../components/useApi";
+import { Bug, ChevronRight, Fingerprint, LayoutDashboard, MonitorSmartphone, RefreshCw, ScanSearch, ShieldAlert, ShieldCheck, ShieldOff, Siren, WifiOff } from "../components/icons";
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"];
 
@@ -27,8 +28,10 @@ export function Overview() {
   return (
     <Page
       title="Overview"
+      icon={LayoutDashboard}
       actions={
         <button className="secondary" onClick={reload}>
+          <RefreshCw size={15} aria-hidden />
           Refresh
         </button>
       }
@@ -42,15 +45,15 @@ export function Overview() {
             reported for {s.stale_after_hours} h is counted as having no recent report rather than as protected.
           </p>
           <div className="stats">
-            <Stat label="Active devices" value={d.active} hint={Object.entries(d.by_platform).map(([k, n]) => `${k}: ${n}`).join(", ")} />
-            <Stat label={`No report in ${s.stale_after_hours} h`} value={d.stale} tone={d.stale ? "amber" : undefined} />
-            <Stat label="Real-time protection off" value={p.realtime_off} tone={p.realtime_off ? "red" : undefined} />
-            <Stat label="Integrity compromised" value={p.integrity_compromised} tone={p.integrity_compromised ? "red" : undefined} />
-            <Stat label="Active threats" value={t.active_total} tone={t.active_total ? "red" : undefined} />
-            <Stat label="KEV-listed open CVEs" value={v.kev_open} tone={v.kev_open ? "red" : undefined} />
+            <Stat icon={MonitorSmartphone} label="Active devices" value={d.active} hint={Object.entries(d.by_platform).map(([k, n]) => `${k}: ${n}`).join(", ")} />
+            <Stat icon={WifiOff} label={`No report in ${s.stale_after_hours} h`} value={d.stale} tone={d.stale ? "amber" : undefined} />
+            <Stat icon={ShieldOff} label="Real-time protection off" value={p.realtime_off} tone={p.realtime_off ? "red" : undefined} />
+            <Stat icon={Fingerprint} label="Integrity compromised" value={p.integrity_compromised} tone={p.integrity_compromised ? "red" : undefined} />
+            <Stat icon={Bug} label="Active threats" value={t.active_total} tone={t.active_total ? "red" : undefined} />
+            <Stat icon={Siren} label="KEV-listed open CVEs" value={v.kev_open} tone={v.kev_open ? "red" : undefined} />
           </div>
           <div className="grid2">
-            <Card title="Protection (fresh reports)">
+            <Card title="Protection (fresh reports)" icon={ShieldCheck}>
               <table className="kv">
                 <tbody>
                   <tr><th>Devices reporting</th><td>{p.reporting}</td></tr>
@@ -60,7 +63,7 @@ export function Overview() {
                 </tbody>
               </table>
             </Card>
-            <Card title="Threats and scans">
+            <Card title="Threats and scans" icon={ScanSearch}>
               <table className="kv">
                 <tbody>
                   <tr><th>Active by severity</th><td>{t.active_total ? bySeverity(t.active_by_severity) : "none"}</td></tr>
@@ -72,7 +75,8 @@ export function Overview() {
           </div>
           <Card
             title="Highest-priority vulnerabilities"
-            actions={<Link to="/vulnerabilities">All vulnerabilities</Link>}
+            icon={ShieldAlert}
+            actions={<Link to="/vulnerabilities">All vulnerabilities <ChevronRight size={14} aria-hidden /></Link>}
           >
             <p className="muted">
               {v.affected_total} affected findings on {v.devices_affected} devices

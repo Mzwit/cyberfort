@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import type { EnrollmentToken, EnrollmentTokenCreated, Group } from "../api/types";
 import { Badge, Card, Empty, ErrorBox, Loading, Page, fmtDate } from "../components/ui";
 import { useApi } from "../components/useApi";
+import { KeyRound, Plus } from "../components/icons";
 
 export function Enrollment() {
   const { data, error, loading, reload } = useApi<EnrollmentToken[]>("/enrollment-tokens");
@@ -36,8 +37,8 @@ export function Enrollment() {
     t.revoked_at ? "revoked" : new Date(t.expires_at) < new Date() ? "expired" : t.use_count >= t.max_uses ? "used up" : "usable";
 
   return (
-    <Page title="Device enrolment">
-      <Card title="Create enrolment token">
+    <Page title="Device enrolment" icon={KeyRound}>
+      <Card title="Create enrolment token" icon={Plus}>
         <form className="form-row" onSubmit={create}>
           <input placeholder="Label, e.g. Finance laptops" aria-label="Token label" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
           <label className="inline">Max uses <input type="number" min={1} max={10000} value={form.max_uses} onChange={(e) => setForm({ ...form, max_uses: Number(e.target.value) })} style={{ width: 90 }} /></label>

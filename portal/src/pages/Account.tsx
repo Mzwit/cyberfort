@@ -4,6 +4,7 @@ import { useAuth } from "../auth/AuthContext";
 import { Card, ErrorBox, Page } from "../components/ui";
 import { useApi } from "../components/useApi";
 import type { Organisation } from "../api/types";
+import { Lock, UserRound } from "../components/icons";
 
 export function Account() {
   const { user, logout } = useAuth();
@@ -27,15 +28,15 @@ export function Account() {
   }
 
   return (
-    <Page title="Account">
-      <Card title="Profile">
+    <Page title="Account" icon={UserRound}>
+      <Card title="Profile" icon={UserRound}>
         <table className="kv"><tbody>
           <tr><th>Email</th><td>{user?.email}</td></tr>
           <tr><th>Role</th><td>{user?.role}</td></tr>
           <tr><th>Organisation</th><td>{org.data?.name ?? "—"}</td></tr>
         </tbody></table>
       </Card>
-      <Card title="Change password">
+      <Card title="Change password" icon={Lock}>
         <form className="form-row" onSubmit={submit}>
           <input type="password" placeholder="Current password" aria-label="Current password" autoComplete="current-password" required value={cur} onChange={(e) => setCur(e.target.value)} />
           <input type="password" placeholder="New password (min 12 chars)" aria-label="New password" autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} />

@@ -7,6 +7,7 @@ import { ThreatTable } from "../components/ThreatTable";
 import { Badge, Card, Empty, ErrorBox, Flag, Loading, Page, ago, fmtDate } from "../components/ui";
 import { useApi } from "../components/useApi";
 import { VulnTable } from "../components/VulnTable";
+import { Cpu, MonitorSmartphone, ShieldCheck } from "../components/icons";
 
 const FLAGS: [string, string][] = [
   ["realtime_protection", "Real-time protection"],
@@ -70,6 +71,7 @@ export function DeviceDetail() {
   return (
     <Page
       title={d?.hostname ?? "Device"}
+      icon={MonitorSmartphone}
       actions={d && can("devices:manage") && d.status === "active" && <button className="danger" onClick={() => void revoke()}>Revoke device</button>}
     >
       <ErrorBox error={dev.error ?? actionError} />
@@ -77,7 +79,7 @@ export function DeviceDetail() {
       {d && (
         <>
           <div className="grid2">
-            <Card title="Device">
+            <Card title="Device" icon={Cpu}>
               <table className="kv">
                 <tbody>
                   <tr><th>Status</th><td><Badge value={d.status} tone={d.status === "active" ? "green" : "grey"} /></td></tr>
@@ -112,7 +114,7 @@ export function DeviceDetail() {
                 </tbody>
               </table>
             </Card>
-            <Card title="Last reported protection state">
+            <Card title="Last reported protection state" icon={ShieldCheck}>
               {d.security_state ? (
                 <table className="kv">
                   <tbody>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, qs } from "../api/client";
 import type { Audit as AuditRow, AuditVerify } from "../api/types";
 import { Badge, Card, Empty, ErrorBox, Loading, Page, fmtDate } from "../components/ui";
+import { ScrollText } from "../components/icons";
 
 export function Audit() {
   const [rows, setRows] = useState<AuditRow[]>([]);
@@ -31,6 +32,7 @@ export function Audit() {
   return (
     <Page
       title="Audit log"
+      icon={ScrollText}
       actions={
         <button className="secondary" onClick={() => void api<AuditVerify>("/audit-logs/verify").then(setVerify, (e: Error) => setError(e.message))}>
           Verify hash chain

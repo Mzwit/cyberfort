@@ -5,6 +5,7 @@ import { useAuth } from "../auth/AuthContext";
 import { assignableRoles } from "../auth/rbac";
 import { Badge, Card, ErrorBox, Loading, Page, fmtDate } from "../components/ui";
 import { useApi } from "../components/useApi";
+import { Plus, Users as UsersIcon } from "../components/icons";
 
 export function Users() {
   const { user: me, can } = useAuth();
@@ -33,7 +34,7 @@ export function Users() {
   }
 
   return (
-    <Page title="Users">
+    <Page title="Users" icon={UsersIcon}>
       <ErrorBox error={error ?? actionError} />
       <Loading when={loading} />
       {data && (
@@ -70,7 +71,7 @@ export function Users() {
         </table>
       )}
       {manage && (
-        <Card title="Add user">
+        <Card title="Add user" icon={Plus}>
           <form className="form-row" onSubmit={create}>
             <input type="email" placeholder="Email" aria-label="New user email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
             <input placeholder="Full name (optional)" aria-label="New user name" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />

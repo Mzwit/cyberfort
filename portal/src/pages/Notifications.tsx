@@ -2,11 +2,12 @@ import { api } from "../api/client";
 import type { Notification } from "../api/types";
 import { Badge, Empty, ErrorBox, Loading, Page, fmtDate } from "../components/ui";
 import { useApi } from "../components/useApi";
+import { Bell } from "../components/icons";
 
 export function Notifications() {
   const { data, error, loading, reload } = useApi<Notification[]>("/notifications");
   return (
-    <Page title="Notifications">
+    <Page title="Notifications" icon={Bell}>
       <ErrorBox error={error} />
       <Loading when={loading} />
       {data && data.length === 0 && <Empty>No notifications.</Empty>}

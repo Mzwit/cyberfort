@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import type { Group, Policy, PolicySettings } from "../api/types";
 import { Card, Empty, ErrorBox, Page, fmtDate } from "../components/ui";
 import { useApi } from "../components/useApi";
+import { ClipboardList, Plus, SlidersHorizontal, Users } from "../components/icons";
 
 // Same defaults as backend PolicySettings.
 const DEFAULTS: PolicySettings = {
@@ -71,10 +72,10 @@ export function Policies() {
   const policyName = (id: string | null) => policies.data?.find((p) => p.id === id)?.name ?? "default";
 
   return (
-    <Page title="Groups and policies">
+    <Page title="Groups and policies" icon={SlidersHorizontal}>
       <ErrorBox error={error ?? policies.error ?? groups.error} />
       <div className="grid2">
-        <Card title="Policies">
+        <Card title="Policies" icon={ClipboardList}>
           {policies.data?.length === 0 && <Empty>No policies yet. Devices use the built-in defaults.</Empty>}
           {policies.data?.map((p) => {
             const st = p.settings as unknown as PolicySettings;
@@ -90,7 +91,7 @@ export function Policies() {
             );
           })}
         </Card>
-        <Card title="Groups">
+        <Card title="Groups" icon={Users}>
           {groups.data?.length === 0 && <Empty>No groups yet.</Empty>}
           {groups.data && groups.data.length > 0 && (
             <table>
@@ -108,7 +109,7 @@ export function Policies() {
           </form>
         </Card>
       </div>
-      <Card title="New policy">
+      <Card title="New policy" icon={Plus}>
         <form onSubmit={createPolicy} className="policy-form">
           <label>Name <input aria-label="Policy name" required value={name} onChange={(e) => setName(e.target.value)} /></label>
           <div className="toggles">

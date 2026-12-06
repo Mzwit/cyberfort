@@ -125,4 +125,5 @@ test("wrong password shows the API's error", async ({ page }) => {
   await page.getByLabel("Password").fill("not-the-password-123");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
+  await shot(page, "login");
 });

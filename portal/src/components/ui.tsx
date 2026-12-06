@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { AlertTriangle, type LucideIcon } from "./icons";
 
 export function fmtDate(s: string | null | undefined): string {
   if (!s) return "—";
@@ -45,7 +46,12 @@ const TONE: Record<string, string> = {
 
 export function Badge({ value, tone }: { value: string | null | undefined; tone?: string }) {
   if (value === null || value === undefined) return <span className="muted">—</span>;
-  return <span className={`badge ${tone ?? TONE[value.toLowerCase()] ?? "grey"}`}>{value.replace(/_/g, " ")}</span>;
+  return (
+    <span className={`badge ${tone ?? TONE[value.toLowerCase()] ?? "grey"}`}>
+      <span className="dot" aria-hidden />
+      {value.replace(/_/g, " ")}
+    </span>
+  );
 }
 
 /** Device-state flag: on / off / not reported. Never assumes a value the agent did not send. */
@@ -55,12 +61,27 @@ export function Flag({ value }: { value: unknown }) {
   return <span className="muted">not reported</span>;
 }
 
-export function Card({ title, children, actions }: { title?: string; children: ReactNode; actions?: ReactNode }) {
+export function Card({
+  title,
+  children,
+  actions,
+  icon: Icon,
+}: {
+  title?: string;
+  children: ReactNode;
+  actions?: ReactNode;
+  icon?: LucideIcon;
+}) {
   return (
     <section className="card">
       {(title || actions) && (
         <header className="card-head">
-          {title && <h2>{title}</h2>}
+          {title && (
+            <h2>
+              {Icon && <Icon size={16} aria-hidden />}
+              {title}
+            </h2>
+          )}
           {actions}
         </header>
       )}
@@ -69,11 +90,30 @@ export function Card({ title, children, actions }: { title?: string; children: R
   );
 }
 
-export function Stat({ label, value, tone, hint }: { label: string; value: ReactNode; tone?: string; hint?: string }) {
+export function Stat({
+  label,
+  value,
+  tone,
+  hint,
+  icon: Icon,
+}: {
+  label: string;
+  value: ReactNode;
+  tone?: string;
+  hint?: string;
+  icon?: LucideIcon;
+}) {
   return (
     <div className={`stat ${tone ?? ""}`} title={hint}>
-      <div className="stat-value">{value}</div>
-      <div className="stat-label">{label}</div>
+      {Icon && (
+        <span className="stat-icon" aria-hidden>
+          <Icon size={20} />
+        </span>
+      )}
+      <div>
+        <div className="stat-value">{value}</div>
+        <div className="stat-label">{label}</div>
+      </div>
     </div>
   );
 }
@@ -81,25 +121,53 @@ export function Stat({ label, value, tone, hint }: { label: string; value: React
 export function ErrorBox({ error }: { error: string | null }) {
   return error ? (
     <div className="error" role="alert">
-      {error}
+      <AlertTriangle size={16} aria-hidden />
+      <span>{error}</span>
     </div>
   ) : null;
 }
 
 export function Loading({ when }: { when: boolean }) {
-  return when ? <div className="muted">Loading…</div> : null;
+  return when ? (
+    <div className="loading muted">
+      <span className="spinner" aria-hidden />
+      Loading…
+    </div>
+  ) : null;
 }
 
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }
 
-export function Page({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
+export function Page({
+  title,
+  children,
+  actions,
+  icon: Icon,
+  subtitle,
+}: {
+  title: string;
+  children: ReactNode;
+  actions?: ReactNode;
+  icon?: LucideIcon;
+  subtitle?: ReactNode;
+}) {
   return (
     <div className="page">
       <div className="page-head">
-        <h1>{title}</h1>
-        {actions}
+        <div className="page-title">
+          {Icon && (
+            <span className="page-icon" aria-hidden>
+              <Icon size={22} />
+            </span>
+          )}
+          <div>
+            <h1>{title}</h1>
+            {subtitle && <p className="page-sub">{subtitle}</p>}
+          </div>
+        </div>
+        {actions && <div className="page-actions">{actions}</div>}
       </div>
       {children}
     </div>
