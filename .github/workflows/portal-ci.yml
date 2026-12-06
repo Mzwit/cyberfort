@@ -110,8 +110,13 @@ jobs:
         run: |
           set -e
           curl -fsS http://127.0.0.1:10000/readyz
-          curl -fsS http://127.0.0.1:10000/devices | grep -q '<div id="root">'
-          curl -fsS -D - -o /dev/null http://127.0.0.1:10000/ | grep -qi "content-security-policy: default-src 'self'"
+          # Public website at /, admin console under /console/
+          curl -fsS http://127.0.0.1:10000/ | grep -q 'Download free trial'
+          curl -fsS http://127.0.0.1:10000/terms | grep -q 'Terms of service'
+          curl -fsS http://127.0.0.1:10000/api/v1/public/site-config | grep -q '"trial_days"'
+          curl -fsS http://127.0.0.1:10000/console/devices | grep -q '<div id="root">'
+          curl -fsS http://127.0.0.1:10000/console/devices | grep -q '/console/assets/'
+          curl -fsS -D - -o /dev/null http://127.0.0.1:10000/console/ | grep -qi "content-security-policy: default-src 'self'"
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:10000/api/v1/auth/login \
             -H 'content-type: application/json' -d '{"email":"owner@ci.example","password":"Correct-Horse-Battery-9"}')
           test "$code" = 200
