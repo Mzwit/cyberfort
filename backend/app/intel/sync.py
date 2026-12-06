@@ -60,21 +60,28 @@ def sync_nvd(db: Session, settings: Settings, client: nvd.NvdClient | None = Non
         start = datetime.fromisoformat(cursor) if cursor else end - timedelta(days=settings.nvd_initial_backfill_days)
         c = client or nvd.NvdClient(src.url, settings.nvd_api_key)
         totals = {"inserted": 0, "updated": 0, "unchanged": 0, "rejected": 0, "invalid": 0}
-        batch: list[nvd.CveData] = []
-        for raw in c.modified_between(start, end):
-            try:
-                batch.append(nvd.parse_cve(raw))
-            except (nvd.FeedError, KeyError, ValueError) as e:
-                totals["invalid"] += 1
-                log.warning("skipping invalid NVD item: %s", e)
-            if len(batch) >= 500:
-                for k, v in store.upsert_nvd(db, batch, src.id).items():
-                    totals[k] += v
-                batch.clear()
-                db.commit()
-        for k, v in store.upsert_nvd(db, batch, src.id).items():
-            totals[k] += v
-        src.sync_cursor = {"last_mod_end": end.isoformat()}  # advanced only after every page succeeded
+        # Work in windows of at most 30 days and save the cursor after each one, so a run that is cut
+        # short (a CI time limit, a dropped connection) resumes where it stopped instead of starting over.
+        w_start = start
+        while w_start < end:
+            w_end = min(end, w_start + timedelta(days=30))
+            batch: list[nvd.CveData] = []
+            for raw in c.modified_between(w_start, w_end):
+                try:
+                    batch.append(nvd.parse_cve(raw))
+                except (nvd.FeedError, KeyError, ValueError) as e:
+                    totals["invalid"] += 1
+                    log.warning("skipping invalid NVD item: %s", e)
+                if len(batch) >= 2000:
+                    for k, v in store.upsert_nvd(db, batch, src.id).items():
+                        totals[k] += v
+                    batch.clear()
+                    db.commit()
+            for k, v in store.upsert_nvd(db, batch, src.id).items():
+                totals[k] += v
+            src.sync_cursor = {"last_mod_end": w_end.isoformat()}  # advanced only after the whole window
+            db.commit()
+            w_start = w_end
         return {**totals, "window_start": start.isoformat(), "window_end": end.isoformat()}
 
     return _run(db, src, job)

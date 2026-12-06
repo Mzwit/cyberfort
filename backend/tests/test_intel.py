@@ -267,15 +267,15 @@ def test_nvd_sync_pages_windows_and_skips_invalid(db):
 
     end = datetime(2026, 12, 1, tzinfo=UTC)
     client = nvd.NvdClient("https://nvd.invalid", None, client=FakeHttp(), sleep=lambda s: None)
-    get_settings().nvd_initial_backfill_days = 200  # forces two <=120-day windows
+    get_settings().nvd_initial_backfill_days = 200  # forces seven <=30-day windows, each saved as it completes
     try:
         r = sync.sync_nvd(db, get_settings(), client=client, now=end)
     finally:
         get_settings().nvd_initial_backfill_days = 120
-    assert r["inserted"] == 1 and r["unchanged"] == 1 and r["invalid"] == 2  # fake returns the same page per window
-    assert len({c["lastModStartDate"] for c in calls}) == 2
+    assert r["inserted"] == 1 and r["unchanged"] == 6 and r["invalid"] == 7  # fake returns the same page per window
+    assert len({c["lastModStartDate"] for c in calls}) == 7
     assert all(datetime.fromisoformat(c["lastModEndDate"]) - datetime.fromisoformat(c["lastModStartDate"])
-               <= timedelta(days=120) for c in calls)
+               <= timedelta(days=30) for c in calls)
     db.refresh(src)
     assert src.sync_cursor["last_mod_end"] == end.isoformat()
 
