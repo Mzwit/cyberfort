@@ -1,6 +1,7 @@
 name: windows-agent-ci
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     paths: ["agents/windows/**", "engines/scan-core/**", ".github/workflows/windows-agent-ci.yml"]
   pull_request:
@@ -26,8 +27,11 @@ jobs:
       - run: dotnet test agents/windows/Cyberfort.Agent.slnx
       - name: Publish self-contained agent (includes the native engine)
         run: dotnet publish agents/windows/src/Cyberfort.Agent.Service -c Release -r win-x64 --self-contained -o publish
-      - name: Build MSI
-        run: dotnet build agents/windows/installer/Cyberfort.Agent.Installer.wixproj -c Release -p:PublishDir=${{ github.workspace }}\publish -p:ProductVersion=0.1.0 -o msi
+      - name: Build MSI (version from a vX.Y.Z tag, else 0.1.0)
+        shell: pwsh
+        run: |
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.1.0' }
+          dotnet build agents/windows/installer/Cyberfort.Agent.Installer.wixproj -c Release "-p:PublishDir=$env:GITHUB_WORKSPACE\publish" "-p:ProductVersion=$v" -o msi
       - name: Sign MSI (only when a code-signing certificate is configured)
         if: env.HAS_CODESIGN == 'true'
         env:

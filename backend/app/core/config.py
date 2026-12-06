@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     # Device key binding: when true, enrolment must include a P-256 public key and every device token
     # request must carry a signature from the matching private key (Android Keystore / Windows CNG).
     device_binding_required: bool = False
+    # Self-service sign-up (POST /auth/register creates a new organisation). None = allowed only outside
+    # production; production deployments bootstrap the owner with `python -m app.cli create-owner`.
+    allow_self_registration: bool | None = None
     device_proof_max_skew_seconds: int = 300
 
     cors_origins: list[str] = Field(default_factory=list)

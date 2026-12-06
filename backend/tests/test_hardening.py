@@ -36,3 +36,15 @@ def test_production_hides_schema(monkeypatch):
         assert app.openapi_url is None and app.docs_url is None
     finally:
         get_settings.cache_clear()
+
+
+def test_self_registration_is_off_in_production_unless_enabled(client, monkeypatch):
+    from app.core.config import get_settings
+
+    body = {"organisation_name": "Mallory Inc", "email": "m@example.com", "password": "Correct-Horse-Battery-9"}
+    s = get_settings()
+    monkeypatch.setattr(s, "environment", "production")
+    r = client.post("/api/v1/auth/register", json=body)
+    assert r.status_code == 403
+    monkeypatch.setattr(s, "allow_self_registration", True)
+    assert client.post("/api/v1/auth/register", json=body).status_code == 201

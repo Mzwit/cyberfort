@@ -1,6 +1,7 @@
 name: android-ci
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     paths: ["agents/android/**", "agents/windows/tests/Cyberfort.Agent.Tests/fixtures/**", ".github/workflows/android-ci.yml"]
   pull_request:

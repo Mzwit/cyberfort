@@ -15,8 +15,9 @@ AI-assisted endpoint security platform for Windows 10/11 and Android, with a cen
 | CVE intelligence (Phase 5): NVD, CISA KEV, FIRST EPSS, OSV Android bulletins, matcher, risk scoring, signed content publishing | **Implemented and tested** on real CVE records (16 tests); live feeds checked in CI — [`backend/app/intel/`](backend/app/intel/) |
 | ML (Phase 6): static PE features + tree-ensemble evaluator in the engine, training/evaluation/export pipeline, model registry with owner approval | **Pipeline implemented and tested** (engine matches LightGBM to <1e-12). **No model is shipped**: none has been trained on real data yet, because that needs a dataset licensed for commercial use — [`ml/`](ml/) |
 | Admin portal (Phase 7): overview dashboard, devices, threats, vulnerabilities, events, users, enrolment, policies, content/feeds/model registry, audit log | **Implemented and tested** (8 unit tests, 3 browser end-to-end tests against the real backend) — [`portal/`](portal/) |
-| Hardening (Phase 8): httpOnly refresh-cookie sessions, request body cap, schema hidden in production, MSRC CVRF ingestion (KB + fixed build), Play Integrity verdict endpoint, device key binding | **In progress** — implemented parts are tested in the backend suite; see [`docs/architecture/11-hardening.md`](docs/architecture/11-hardening.md) |
-| Sandbox, packaging (Phase 9) | Not started. |
+| Hardening (Phase 8): httpOnly refresh-cookie sessions, request body cap, schema hidden in production, MSRC CVRF ingestion (KB + fixed build), Play Integrity verdict endpoint, device key binding | **Implemented and tested** (mTLS not implemented, by design); see [`docs/architecture/11-hardening.md`](docs/architecture/11-hardening.md) |
+| Packaging (Phase 9): Windows MSI, Android release build, container images, SBOMs, checksums, draft releases | **Implemented**; MSI install/scan/uninstall tested on Windows CI. Code signing needs your certificates — see [`docs/operations/deployment.md`](docs/operations/deployment.md) |
+| Sandbox (dynamic analysis) | Not started. |
 
 Nothing in this repository fabricates detections or security status. The backend stores only what agents report.
 
@@ -44,4 +45,5 @@ Run the tests: see [`backend/README.md`](backend/README.md).
 9. [SDKs, libraries and tools](docs/architecture/09-sdks-libraries-tools.md)
 10. [Risk assessment](docs/architecture/10-risk-assessment.md)
 11. [Hardening (Phase 8)](docs/architecture/11-hardening.md)
+12. [Deployment and packaging (Phase 9)](docs/operations/deployment.md)
 - [API reference (OpenAPI)](docs/api/openapi.json) and [backend API guide](backend/README.md#api)

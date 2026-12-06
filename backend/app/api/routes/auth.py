@@ -62,7 +62,12 @@ def _clear_cookie(response: Response) -> None:
 @router.post("/register", response_model=TokenPair, status_code=201,
              dependencies=[rate_limit("register", "rate_limit_login")])
 def register(body: RegisterRequest, db: DB, request: Request, response: Response):
-    """Self-service sign-up: creates a new organisation with the caller as its owner."""
+    """Self-service sign-up: creates a new organisation with the caller as its owner.
+    Disabled in production unless CYBERFORT_ALLOW_SELF_REGISTRATION=true."""
+    s = get_settings()
+    allowed = s.allow_self_registration if s.allow_self_registration is not None else s.environment != "production"
+    if not allowed:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Self-service registration is disabled on this server")
     email = body.email.lower()
     validate_password_strength(body.password, email)
     if db.execute(select(User.id).where(User.email == email)).first():

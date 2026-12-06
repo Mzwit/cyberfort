@@ -1,0 +1,104 @@
+name: release
+# Tag vX.Y.Z to produce a DRAFT GitHub release with every deliverable, checksums and SBOMs.
+# workflow_dispatch runs the same build without publishing anything (dry run).
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    uses: ./.github/workflows/windows-agent-ci.yml
+    secrets: inherit
+  android:
+    uses: ./.github/workflows/android-ci.yml
+    secrets: inherit
+
+  images:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - { name: api, context: backend }
+          - { name: portal, context: portal }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - id: meta
+        run: |
+          owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          tag=${GITHUB_REF_NAME#v}; [ "${{ github.ref_type }}" = tag ] || tag=dryrun-${GITHUB_SHA::7}
+          echo "image=ghcr.io/$owner/cyberfort-${{ matrix.name }}:$tag" >> "$GITHUB_OUTPUT"
+      - if: github.ref_type == 'tag'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          tags: ${{ steps.meta.outputs.image }}
+          load: ${{ github.ref_type != 'tag' }}
+          push: ${{ github.ref_type == 'tag' }}
+          provenance: false
+      - name: SBOM (CycloneDX)
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ steps.meta.outputs.image }}
+          format: cyclonedx-json
+          output-file: sbom-${{ matrix.name }}-image.cdx.json
+          upload-artifact: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ matrix.name }}
+          path: sbom-${{ matrix.name }}-image.cdx.json
+
+  source-sbom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: sbom-source.cdx.json
+          upload-artifact: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-source
+          path: sbom-source.cdx.json
+
+  publish:
+    needs: [windows, android, images, source-sbom]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: "{cyberfort-agent-msi-x64,cyberfort-android-release,sbom-*}"
+          merge-multiple: true
+      - name: Collect deliverables and checksums
+        run: |
+          mkdir -p out
+          find dist -type f \( -name '*.msi' -o -name '*.apk' -o -name '*.aab' -o -name '*.cdx.json' \) -exec cp {} out/ \;
+          cp deploy/docker-compose.yml out/
+          cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cyberfort-release
+          path: out/*
+      - name: Draft GitHub release (tags only; a person reviews and publishes it)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --draft --verify-tag --title "CYBERFORT $GITHUB_REF_NAME" \
+            --notes "Draft. See docs/operations/deployment.md. Check SHA256SUMS; unsigned artifacts are labelled in the build log."
