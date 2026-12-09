@@ -145,6 +145,28 @@ internal sealed class TrayContext : ApplicationContext
         _timer.Interval = 500;
     }
 
+    /// <summary>Saves a PNG of every page (screenshots for docs and CI), using live data from the service.</summary>
+    public async Task CaptureAsync(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        await RefreshAsync();
+        ShowWindow();
+        var form = _form!;
+        var i = 0;
+        foreach (var (name, page) in form.AllPages)
+        {
+            form.Show(page);
+            try { await page.OnShownAsync(); } catch (Exception e) when (e is IOException or InvalidOperationException) { }
+            await RefreshAsync();
+            for (var k = 0; k < 10; k++) { Application.DoEvents(); await Task.Delay(100); }
+            using var bmp = new Bitmap(form.Width, form.Height);
+            form.DrawToBitmap(bmp, new Rectangle(Point.Empty, form.Size));
+            var file = Path.Combine(dir, $"{++i:00}-{new string(name.Where(char.IsLetter).ToArray()).ToLowerInvariant()}.png");
+            bmp.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+        }
+        _icon.Visible = false;
+    }
+
     public async Task ScanAsync(bool full)
     {
         var r = await AgentClient.ScanAsync(full);

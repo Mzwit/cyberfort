@@ -11,6 +11,24 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         // Elevated helper: started by the app (with a UAC prompt) to make one admin-only change, then exits.
         if (args is ["--admin", var payload]) return RunAdmin(payload);
+        // Documentation/CI: open the window against the running service, save each page as PNG, exit.
+        if (args is ["--screenshots", var outDir])
+        {
+            var ctx = new TrayContext(showWindow: false);
+            var done = false;
+            var timer = new System.Windows.Forms.Timer { Interval = 300 };
+            timer.Tick += async (_, _) =>
+            {
+                if (done) return;
+                done = true;
+                timer.Stop();
+                try { await ctx.CaptureAsync(outDir); }
+                finally { ctx.ExitThread(); }
+            };
+            timer.Start();
+            Application.Run(ctx);
+            return 0;
+        }
 
         // One tray icon per signed-in user session.
         using var single = new Mutex(true, @"Local\CyberfortTray.v1", out var first);

@@ -44,6 +44,20 @@ if ($status.settings.exclusions -notcontains 'C:\CyberfortSmokeTest') { Fail 'ex
 $set = Ask '{"cmd":"settings_set","exclusions":[]}'
 if (-not $set.ok) { Fail "settings_set (reset) failed: $($set.message)" }
 Write-Host 'Consumer install OK: files, autostart, shortcut, service running, trial active'
+
+# Real data for the screenshots: scan an EICAR test file so Quarantine and History have an entry.
+$scanDir = Join-Path $env:TEMP ('cf-shot-' + [guid]::NewGuid())
+New-Item -ItemType Directory $scanDir | Out-Null
+[IO.File]::WriteAllText((Join-Path $scanDir 'eicar.com'), 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*')
+$scan = Ask ('{"cmd":"scan","type":"custom","paths":[' + (ConvertTo-Json $scanDir) + ']}')
+Write-Host "custom scan: $($scan | ConvertTo-Json -Compress)"
+for ($i = 0; $i -lt 30 -and (Ask '{"cmd":"status"}').scan_running; $i++) { Start-Sleep 1 }
+$shots = if ($env:SCREENSHOT_DIR) { $env:SCREENSHOT_DIR } else { Join-Path $env:TEMP 'cf-screens' }
+$p = Start-Process (Join-Path $dir 'CyberfortTray.exe') -ArgumentList "--screenshots `"$shots`"" -PassThru
+if (-not $p.WaitForExit(120000)) { $p.Kill(); Fail 'dashboard screenshot run did not finish' }
+$n = (Get-ChildItem $shots -Filter *.png -ErrorAction SilentlyContinue).Count
+if ($n -lt 7) { Fail "expected 7 dashboard screenshots, got $n" }
+Write-Host "Saved $n dashboard screenshots to $shots"
 Run "/uninstall /quiet /norestart /log `"$env:TEMP\cf-setup-u.log`""
 if (Get-Service CyberfortSvc -ErrorAction SilentlyContinue) { Fail 'service still registered after uninstall' }
 if (Test-Path (Join-Path $dir 'CyberfortTray.exe')) { Fail 'files left after uninstall' }

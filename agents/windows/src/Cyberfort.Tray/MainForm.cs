@@ -14,6 +14,8 @@ internal sealed class MainForm : Form
     private Page? _current;
     private JsonObject _status = new();
 
+    public IEnumerable<(string Name, Page Page)> AllPages => _pages.Select(p => (p.Page.Title, p.Page));
+
     public HomePage Home { get; }
     public ScanPage Scan { get; }
 

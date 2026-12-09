@@ -11,6 +11,8 @@ jobs:
   windows:
     uses: ./.github/workflows/windows-agent-ci.yml
     secrets: inherit
+    permissions:
+      contents: write   # the called workflow's screenshots job (skipped for tags) declares it
   android:
     uses: ./.github/workflows/android-ci.yml
     secrets: inherit

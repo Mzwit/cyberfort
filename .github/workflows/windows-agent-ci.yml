@@ -118,8 +118,38 @@ jobs:
           agents/windows/setup/sign.ps1 $exe
       - name: Install with CyberfortSetup.exe, check the consumer install, uninstall
         shell: pwsh
+        env:
+          SCREENSHOT_DIR: ${{ github.workspace }}\screens
         run: agents/windows/setup/smoke-test.ps1 -Setup (Get-ChildItem setup\CyberfortSetup-*.exe).FullName
       - uses: actions/upload-artifact@v4
         with:
           name: cyberfort-setup-x64
           path: setup/CyberfortSetup-*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cyberfort-dashboard-screenshots
+          path: screens/*.png
+
+  # Keep the latest dashboard screenshots on the ci-screenshots branch (main pushes only).
+  screenshots:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cyberfort-dashboard-screenshots
+          path: screens
+      - name: Push to ci-screenshots
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd screens
+          git init -q -b ci-screenshots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Dashboard screenshots from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-screenshots
