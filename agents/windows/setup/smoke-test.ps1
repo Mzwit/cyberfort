@@ -147,6 +147,22 @@ $fwOn = -not (Get-NetFirewallProfile | Where-Object { -not $_.Enabled })
 if ([bool]$net.firewall_on -ne $fwOn) { Fail "firewall_on=$($net.firewall_on) but Windows reports $fwOn" }
 $fwExe = Join-Path $env:TEMP 'cf-fw-test.exe'
 Copy-Item "$env:SystemRoot\System32\whoami.exe" $fwExe -Force
+# Diagnostic: which rule shape does this Windows accept through the same COM API?
+$fwLong = (Get-Item $fwExe).FullName
+function TryRule($label, $name, $app, $desc, $group) {
+  try {
+    $p = New-Object -ComObject HNetCfg.FwPolicy2; $r = New-Object -ComObject HNetCfg.FWRule
+    $r.Name = $name; if ($desc) { $r.Description = $desc }; $r.ApplicationName = $app; $r.Direction = 1; $r.Action = 0
+    $r.Profiles = 0x7FFFFFFF; if ($group) { $r.Grouping = $group }; $r.Enabled = $true
+    $p.Rules.Add($r); $p.Rules.Remove($name); Write-Host "::warning::fw-diag $label OK"
+  } catch { Write-Host "::warning::fw-diag $label FAILED: $($_.Exception.Message)" }
+}
+Write-Host "::warning::fw-diag path=$fwExe long=$fwLong"
+TryRule 'same' "CYBERFORT block in: $fwExe" $fwExe 'Added by CYBERFORT at your request. Remove it from CYBERFORT > Firewall & Wi-Fi.' 'CYBERFORT'
+TryRule 'longpath' "CYBERFORT block in: $fwLong" $fwLong 'Added by CYBERFORT at your request. Remove it from CYBERFORT > Firewall & Wi-Fi.' 'CYBERFORT'
+TryRule 'nodesc' "CYBERFORT block in: $fwExe" $fwExe $null 'CYBERFORT'
+TryRule 'nogroup' "CYBERFORT block in: $fwExe" $fwExe $null $null
+TryRule 'simplename' 'CYBERFORT diag' $fwExe $null $null
 $b = Ask ('{"cmd":"firewall_block","path":' + (ConvertTo-Json $fwExe) + '}')
 if (-not $b.ok) { Fail "firewall_block failed: $($b.message)" }
 $rules = @(Get-NetFirewallRule -Group CYBERFORT -ErrorAction SilentlyContinue)
