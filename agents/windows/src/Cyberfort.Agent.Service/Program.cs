@@ -40,6 +40,7 @@ builder.Services.AddHostedService<WebProtectionWorker>();
 builder.Services.AddHostedService<RansomwareWorker>();
 builder.Services.AddHostedService<NetworkWorker>();
 builder.Services.AddHostedService<PrivacyWorker>();
+builder.Services.AddHostedService<BehaviourWorker>();
 using var host = builder.Build();
 
 if (args.Length == 0 || args[0].StartsWith('-'))

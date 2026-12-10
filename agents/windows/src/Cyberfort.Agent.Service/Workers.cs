@@ -571,3 +571,96 @@ public sealed class PrivacyWorker(AgentRuntime rt, ILogger<PrivacyWorker> log) :
         };
     }
 }
+
+/// <summary>
+/// Behaviour monitoring: checks every new process against <see cref="Cyberfort.Agent.Core.Behaviour.BehaviourRules"/>.
+/// Matches are recorded as detections (Behaviour:rule) and sent to the server; for "Stop" rules (deleting
+/// Windows backups, disabling recovery) the process is ended at once. The program that started a
+/// flagged process is scanned with the engine, which quarantines it only if the engine itself detects it.
+/// </summary>
+public sealed class BehaviourWorker(AgentRuntime rt, ILogger<BehaviourWorker> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            if (!rt.IsProtected || !rt.Settings.BehaviourMonitoring)
+            {
+                rt.BehaviourMonitorActive = false;
+                await Task.Delay(TimeSpan.FromSeconds(10), ct);
+                continue;
+            }
+            try
+            {
+                using var watcher = new Cyberfort.Agent.Core.Behaviour.ProcessWatcher(OnStart);
+                rt.BehaviourMonitorActive = true;
+                rt.BehaviourError = null;
+                log.LogInformation("Behaviour monitoring active");
+                while (!ct.IsCancellationRequested && rt.IsProtected && rt.Settings.BehaviourMonitoring)
+                    await Task.Delay(TimeSpan.FromSeconds(5), ct);
+            }
+            catch (Exception e) when (e is System.Management.ManagementException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+            {
+                rt.BehaviourError = $"Behaviour monitoring couldn't start: {e.Message}";
+                log.LogWarning("Behaviour monitoring failed: {Message}", e.Message);
+                await Task.Delay(TimeSpan.FromMinutes(1), ct);
+            }
+            finally
+            {
+                rt.BehaviourMonitorActive = false;
+            }
+        }
+    }
+
+    private void OnStart(Cyberfort.Agent.Core.Behaviour.ProcessStart p)
+    {
+        try
+        {
+            var matches = Cyberfort.Agent.Core.Behaviour.BehaviourRules.Evaluate(p);
+            if (matches.Count == 0) return;
+            var excl = rt.Settings.Exclusions;
+            bool Excluded(string? path) => path is not null && excl.Any(x => path.StartsWith(x, StringComparison.OrdinalIgnoreCase));
+            if (Excluded(p.Image) || Excluded(p.ParentImage)) return;
+
+            var stop = matches.Any(m => m.Action == Cyberfort.Agent.Core.Behaviour.BehaviourAction.Stop);
+            var stopped = false;
+            if (stop)
+            {
+                try
+                {
+                    using var proc = System.Diagnostics.Process.GetProcessById(p.Pid);
+                    proc.Kill();
+                    stopped = true;
+                }
+                catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            }
+            var top = matches.OrderBy(m => m.Severity switch { "critical" => 0, "high" => 1, "medium" => 2, _ => 3 }).First();
+            var action = stopped ? "stopped" : stop ? "stop_failed" : "reported";
+            rt.Store.RecordDetection(p.Image, $"Behaviour:{top.RuleId}", top.Severity is "critical" ? "malicious" : "suspicious", action);
+            rt.Store.Enqueue("events", AgentRuntime.EventJson("behaviour.detected", top.Severity,
+                $"{top.Title}: {Path.GetFileName(p.Image)} started by {Path.GetFileName(p.ParentImage ?? "unknown")} ({action})"));
+            log.LogWarning("Behaviour rule {Rule} matched {Image} (parent {Parent}), {Action}: {Cmd}", top.RuleId, p.Image, p.ParentImage, action, p.CommandLine);
+            lock (Recent)
+            {
+                Recent.Insert(0, new System.Text.Json.Nodes.JsonObject
+                {
+                    ["at"] = DateTimeOffset.UtcNow, ["rule"] = top.RuleId, ["title"] = top.Title, ["severity"] = top.Severity,
+                    ["explanation"] = top.Explanation, ["image"] = p.Image, ["parent"] = p.ParentImage, ["command_line"] = p.CommandLine,
+                    ["action"] = action,
+                });
+                if (Recent.Count > 50) Recent.RemoveAt(Recent.Count - 1);
+            }
+            // Scan the program that started it (not Windows' own programs): quarantined only on an engine detection.
+            if (p.ParentImage is { } parent && File.Exists(parent)
+                && !parent.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows), StringComparison.OrdinalIgnoreCase))
+                _ = Task.Run(() => rt.Scanner.Scan(ScanType.Realtime, [parent]));
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            log.LogWarning("Behaviour event handling failed: {Message}", e.Message);
+        }
+    }
+
+    /// <summary>Latest behaviour alerts (most recent first) for the app.</summary>
+    public static readonly List<System.Text.Json.Nodes.JsonObject> Recent = [];
+}

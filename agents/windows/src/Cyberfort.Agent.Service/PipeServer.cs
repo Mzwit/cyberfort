@@ -160,6 +160,9 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
                 if (string.IsNullOrEmpty(path)) return Error("No program selected.");
                 return FirewallAction(() => Cyberfort.Agent.Core.Network.WindowsFirewall.Unblock(path), $"{Path.GetFileName(path)} can use the network again.", "firewall.app_unblocked");
             }
+            case "behaviour_recent":
+                lock (BehaviourWorker.Recent)
+                    return new JsonObject { ["ok"] = true, ["items"] = new JsonArray([.. BehaviourWorker.Recent.Select(x => (JsonNode?)x.DeepClone())]) };
             case "filesafe_recent":
                 return FileSafeRecent();
             case "filesafe_restore":
@@ -390,15 +393,16 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
         var scheduled = req["scheduled_scans"]?.GetValue<bool>() ?? current.ScheduledScans;
         var web = req["web_protection"]?.GetValue<bool>() ?? current.WebProtection;
         var ransom = req["ransomware_protection"]?.GetValue<bool>() ?? current.RansomwareProtection;
+        var behaviour = req["behaviour_monitoring"]?.GetValue<bool>() ?? current.BehaviourMonitoring;
         var exclusions = req["exclusions"] is JsonArray arr
             ? arr.Select(x => x?.GetValue<string>()?.Trim() ?? "")
                 .Where(x => x.Length is > 2 and < 1024 && Path.IsPathFullyQualified(x))
                 .Distinct(StringComparer.OrdinalIgnoreCase).Take(200).ToList()
             : current.Exclusions;
-        var lowers = (!realtime && current.RealtimeEnabled) || (!scheduled && current.ScheduledScans) || (!web && current.WebProtection) || (!ransom && current.RansomwareProtection)
+        var lowers = (!realtime && current.RealtimeEnabled) || (!scheduled && current.ScheduledScans) || (!web && current.WebProtection) || (!ransom && current.RansomwareProtection) || (!behaviour && current.BehaviourMonitoring)
                      || exclusions.Any(x => !current.Exclusions.Contains(x, StringComparer.OrdinalIgnoreCase));
         if (lowers && !admin) return Error(NeedsAdmin, needsAdmin: true);
-        rt.SaveSettings(new UserSettings(realtime, scheduled, exclusions, web, ransom));
+        rt.SaveSettings(new UserSettings(realtime, scheduled, exclusions, web, ransom, behaviour));
         log.LogInformation("Settings changed: realtime={Realtime} scheduled={Scheduled} exclusions={Count}", realtime, scheduled, exclusions.Count);
         return Ok("Settings saved.");
     }
@@ -492,6 +496,7 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
                 ["realtime"] = settings.RealtimeEnabled, ["scheduled_scans"] = settings.ScheduledScans,
                 ["web_protection"] = settings.WebProtection,
                 ["ransomware_protection"] = settings.RansomwareProtection,
+                ["behaviour_monitoring"] = settings.BehaviourMonitoring,
                 ["exclusions"] = new JsonArray([.. settings.Exclusions.Select(x => (JsonNode?)JsonValue.Create(x))]),
                 ["quick_scan_cron"] = rt.Options.QuickScanCron, ["full_scan_cron"] = rt.Options.FullScanCron,
             },
@@ -504,6 +509,10 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
             ["ransomware"] = RansomStatus(settings),
             ["network"] = rt.Network?.DeepClone(),
             ["privacy"] = rt.Privacy?.DeepClone(),
+            ["behaviour"] = new JsonObject
+            {
+                ["enabled"] = settings.BehaviourMonitoring, ["active"] = rt.BehaviourMonitorActive, ["error"] = rt.BehaviourError,
+            },
             ["engine_version"] = ScanEngine.Version,
             ["last_sync_at"] = rt.LastSyncAt,
             ["last_sync_error"] = rt.LastSyncError,

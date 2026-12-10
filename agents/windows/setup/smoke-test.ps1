@@ -169,6 +169,24 @@ for ($i = 0; $i -lt 15 -and -not $seen; $i++) { Start-Sleep 1; $seen = @((Ask '{
 Remove-Item $camKey -Recurse -Force
 if (-not $seen) { Fail 'camera use recorded by Windows was not reported by the service' }
 Write-Host "Webcam & mic OK: $($seen | ConvertTo-Json -Compress)"
+# Threat defence: a harmless stand-in (a renamed copy of cmd.exe that only pings localhost) whose
+# command line looks like shadow-copy deletion must be stopped and recorded.
+for ($i = 0; $i -lt 30 -and -not (Ask '{"cmd":"status"}').behaviour.active; $i++) { Start-Sleep 1 }
+$bh = (Ask '{"cmd":"status"}').behaviour
+if (-not $bh.active) { Fail "threat defence is not running: $($bh | ConvertTo-Json -Compress)" }
+$simDir = Join-Path $env:TEMP ('cf-bh-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory $simDir | Out-Null
+$sim = Join-Path $simDir 'vssadmin.exe'
+Copy-Item "$env:SystemRoot\System32\cmd.exe" $sim
+$sw = [Diagnostics.Stopwatch]::StartNew()
+$proc = Start-Process $sim -ArgumentList '/c ping -n 30 127.0.0.1 >nul & rem delete shadows /all /quiet' -PassThru -WindowStyle Hidden
+if (-not $proc.WaitForExit(15000)) { $proc.Kill(); Fail 'simulated shadow-copy deletion was not stopped within 15 s' }
+Write-Host "stand-in process ended after $($sw.ElapsedMilliseconds) ms"
+$hit = $null
+for ($i = 0; $i -lt 10 -and -not $hit; $i++) { $hit = @((Ask '{"cmd":"behaviour_recent"}').items) | Where-Object { $_.image -eq $sim }; if (-not $hit) { Start-Sleep 1 } }
+if (-not $hit -or $hit[0].action -ne 'stopped' -or $hit[0].rule -ne 'T1490.shadow-delete') { Fail "behaviour alert missing or wrong: $($hit | ConvertTo-Json -Compress)" }
+Remove-Item $simDir -Recurse -Force
+Write-Host "Threat defence OK: $($hit[0].title), $($hit[0].action)"
 
 # Real data for the screenshots: scan an EICAR test file so Quarantine and History have an entry.
 $scanDir = Join-Path $env:TEMP ('cf-shot-' + [guid]::NewGuid())
@@ -180,7 +198,7 @@ for ($i = 0; $i -lt 30 -and (Ask '{"cmd":"status"}').scan_running; $i++) { Start
 $p = Start-Process (Join-Path $dir 'CyberfortTray.exe') -ArgumentList "--screenshots `"$shots`"" -PassThru
 if (-not $p.WaitForExit(120000)) { $p.Kill(); Fail 'dashboard screenshot run did not finish' }
 $n = (Get-ChildItem $shots -Filter *.png -ErrorAction SilentlyContinue).Count
-if ($n -lt 12) { Fail "expected 11 dashboard screenshots and the setup window, got $n" }
+if ($n -lt 13) { Fail "expected 12 dashboard screenshots and the setup window, got $n" }
 Write-Host "Saved $n dashboard screenshots to $shots"
 $h = (Get-Content (Join-Path $shots 'handles.txt')).Split(' ') | ForEach-Object { [int]$_ }
 Write-Host "Window handles before/after 200 re-renders of every page: $($h[0]) / $($h[1])"
