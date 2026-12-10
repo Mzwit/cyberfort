@@ -100,6 +100,7 @@ public sealed class AgentRuntime : IDisposable
             _http = new HttpClient { BaseAddress = uri, Timeout = TimeSpan.FromSeconds(30) };
             _deviceKey = CngDeviceKey.Open();
             Backend = new BackendClient(_http, Credentials, _deviceKey);
+            _backendSigned = _deviceKey is not null;
         }
     }
 
@@ -211,7 +212,23 @@ public sealed class AgentRuntime : IDisposable
     /// <summary>Key registered at enrolment (TPM when available, else non-exportable software CNG key).</summary>
     public CngDeviceKey EnrolmentKey() => _deviceKey ??= CngDeviceKey.OpenOrCreate();
 
-    public void MarkKeyBound() => Store.SetSetting("key_bound", "1");
+    /// <summary>
+    /// Records that the server holds this device's key, and makes sure every later token request is
+    /// signed with it. On a fresh install the backend client was created before the key existed (no
+    /// signer), so after enrolment it must be rebuilt; otherwise the server, which bound the key at
+    /// enrolment, refuses every unsigned token request (401 "proof_missing") until the service restarts.
+    /// </summary>
+    public void MarkKeyBound()
+    {
+        Store.SetSetting("key_bound", "1");
+        if (_http is null || _backendSigned) return;
+        var old = Backend;
+        Backend = new BackendClient(_http, Credentials, EnrolmentKey());
+        _backendSigned = true;
+        old?.Dispose();
+    }
+
+    private bool _backendSigned;
 
     /// <summary>
     /// Devices enrolled before key binding: register the CNG key once, then sign every token request.
@@ -227,9 +244,6 @@ public sealed class AgentRuntime : IDisposable
         }
         catch (BackendException e) when (e.Status == System.Net.HttpStatusCode.Conflict) { }
         MarkKeyBound();
-        var old = Backend;
-        Backend = new BackendClient(_http, Credentials, key);
-        old.Dispose();
     }
 
     public static string EventJson(string type, string severity, string summary) =>

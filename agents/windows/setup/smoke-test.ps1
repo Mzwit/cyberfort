@@ -88,6 +88,7 @@ if ($vs.ok) {
   # End to end against the live server (free hosting can take ~50 s to wake). Reported, not fatal.
   for ($i = 0; $i -lt 60; $i++) { Start-Sleep 2; $v = Ask '{"cmd":"vulnerabilities"}'; if ($v.checked_at -and -not $v.running) { break } }
   if ($v.checked_at) { Write-Host "Vulnerability scan: $(@($v.result.items).Count) findings: $(($v.result.items | ForEach-Object { $_.subject }) -join ', ')" }
+  elseif ($v.error -like '*(401)*') { Fail "the live server refused this computer's sign-in (401): $($v.error)" }
   else { Write-Host "::warning::vulnerability check did not finish against the live server: $($v.error)" }
 }
 Write-Host 'Consumer install OK: files, autostart, shortcut, service running, trial active'

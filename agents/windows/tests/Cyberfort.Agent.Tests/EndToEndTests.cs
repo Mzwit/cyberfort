@@ -52,4 +52,34 @@ public class EndToEndTests
         }
         Assert.Equal(0, store.OutboxCount());
     }
+
+    /// <summary>
+    /// Consumer install path (public download): self-enrolment with a device-bound key, signed token,
+    /// heartbeat, inventory upload and the vulnerability scan result. Needs a backend started with
+    /// CYBERFORT_CONSUMER_ORG_SLUG naming an existing organisation; runs when CYBERFORT_E2E_CONSUMER=1.
+    /// </summary>
+    [Fact]
+    public async Task Consumer_enrol_token_inventory_and_vulnerabilities()
+    {
+        var api = Environment.GetEnvironmentVariable("CYBERFORT_E2E_API");
+        if (string.IsNullOrEmpty(api) || Environment.GetEnvironmentVariable("CYBERFORT_E2E_CONSUMER") != "1") return;
+
+        using var http = new HttpClient { BaseAddress = new Uri(api) };
+        DeviceCredentials? creds = null;
+        using var key = new Cyberfort.Agent.Core.Security.SoftwareDeviceKey();
+        using var client = new BackendClient(http, () => creds, key);
+        var fingerprint = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        creds = await client.EnrollConsumerAsync(new ConsumerEnrollRequest("windows", "E2E-CONSUMER", "Windows 11 Home",
+            "10.0.26100", "24H2", "x64", "1.1.1", fingerprint, key.PublicKeySpki()));
+        var hb = await client.HeartbeatAsync(new { agent_version = "1.1.1", os_version = "10.0.26100.1000", os_build = "24H2" });
+        Assert.Equal("trial", hb.Entitlement?.State);
+        await client.DeliverAsync("inventory",
+            $$"""{"collected_at":"{{DateTimeOffset.UtcNow.AddMinutes(-1):O}}","items":[{"name":"7-Zip 24.08 (x64)","vendor":"Igor Pavlov","version":"24.08"}]}""");
+        var v = JsonNode.Parse(await client.GetVulnerabilitiesAsync())!;
+        Assert.NotNull(v["inventory_at"]);
+        Assert.NotNull(v["items"] as JsonArray);
+        // A second token request (fresh proof) still works: proofs must keep increasing across requests.
+        using var again = new BackendClient(http, () => creds, key);
+        await again.GetEntitlementAsync();
+    }
 }
