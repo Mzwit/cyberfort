@@ -144,8 +144,9 @@ public static class WindowsFirewall
         // Rules.Remove deletes one rule with that name; repeat in case it was added twice.
         for (var i = 0; i < 10; i++)
         {
+            // A missing rule comes back as E_INVALIDARG (ArgumentException) or ERROR_FILE_NOT_FOUND, depending on Windows build.
             try { policy.Rules.Item(name); }
-            catch (Exception e) when (e is COMException or FileNotFoundException) { return; }
+            catch (Exception e) when (e is COMException or FileNotFoundException or ArgumentException) { return; }
             policy.Rules.Remove(name);
         }
     }
