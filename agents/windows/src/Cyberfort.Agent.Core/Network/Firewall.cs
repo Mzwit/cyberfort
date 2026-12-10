@@ -86,15 +86,16 @@ public static class WindowsFirewall
             var name = FirewallRules.RuleName(exePath, inbound);
             RemoveNamed(policy, name);
             dynamic rule = Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FWRule", throwOnError: true)!)!;
-            rule.Name = name;
-            rule.Description = "Added by CYBERFORT at your request. Remove it from CYBERFORT > Firewall & Wi-Fi.";
-            rule.ApplicationName = exePath;
-            rule.Action = 0; // NET_FW_ACTION_BLOCK
-            rule.Direction = inbound ? 1 : 2; // NET_FW_RULE_DIR_IN / OUT
-            rule.Profiles = 0x7FFFFFFF; // all profiles
-            rule.Grouping = FirewallRules.Group;
-            rule.Enabled = true;
-            policy.Rules.Add(rule);
+            // Each step is labelled so a refusal says which value Windows rejected.
+            Step("name", () => rule.Name = name);
+            Step("description", () => rule.Description = "Added by CYBERFORT at your request. Remove it from CYBERFORT > Firewall & Wi-Fi.");
+            Step("program path", () => rule.ApplicationName = exePath);
+            Step("direction", () => rule.Direction = inbound ? 1 : 2); // NET_FW_RULE_DIR_IN / OUT
+            Step("action", () => rule.Action = 0); // NET_FW_ACTION_BLOCK
+            Step("profiles", () => rule.Profiles = 0x7FFFFFFF); // NET_FW_PROFILE2_ALL
+            Step("group", () => rule.Grouping = FirewallRules.Group);
+            Step("enabled", () => rule.Enabled = true);
+            Step("add rule", () => policy.Rules.Add(rule));
         }
     }
 
@@ -137,6 +138,15 @@ public static class WindowsFirewall
             if (group == FirewallRules.Group) list.Add(((string)r.Name, (string?)r.ApplicationName));
         }
         return list;
+    }
+
+    private static void Step(string what, Action set)
+    {
+        try { set(); }
+        catch (Exception e) when (e is ArgumentException or COMException)
+        {
+            throw new ArgumentException($"{what}: {e.Message} (0x{e.HResult:X8})", e);
+        }
     }
 
     private static void RemoveNamed(dynamic policy, string name)
