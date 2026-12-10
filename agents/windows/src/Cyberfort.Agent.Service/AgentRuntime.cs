@@ -62,6 +62,9 @@ public sealed class AgentRuntime : IDisposable
     public System.Text.Json.Nodes.JsonObject? Network { get; set; }
     public AutoResetEvent NetworkChanged { get; } = new(true);
 
+    /// <summary>Apps using the camera or microphone now and recently (refreshed by PrivacyWorker).</summary>
+    public System.Text.Json.Nodes.JsonObject? Privacy { get; set; }
+
     public AgentRuntime(IOptions<AgentOptions> options, ILogger<ScanService> scanLog, ILogger<AgentRuntime> log)
     {
         Options = options.Value;

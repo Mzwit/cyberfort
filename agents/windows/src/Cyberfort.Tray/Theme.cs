@@ -39,7 +39,8 @@ internal static class Theme
         public const string Home = "", Scan = "", Lock = "", History = "", Settings = "",
             Key = "", Help = "", Sync = "", Folder = "", File = "", Delete = "",
             Refresh = "", Shield = "", Check = "", Warning = "", Clock = "",
-            Bug = "", Drive = "", Restore = "", Cart = "", Globe = "";
+            Bug = "", Drive = "", Restore = "", Cart = "", Globe = "",
+            Camera = "\uE722", Mic = "\uE720";
     }
 
     public static GraphicsPath Rounded(RectangleF r, float radius)

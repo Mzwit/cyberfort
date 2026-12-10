@@ -503,6 +503,7 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
             },
             ["ransomware"] = RansomStatus(settings),
             ["network"] = rt.Network?.DeepClone(),
+            ["privacy"] = rt.Privacy?.DeepClone(),
             ["engine_version"] = ScanEngine.Version,
             ["last_sync_at"] = rt.LastSyncAt,
             ["last_sync_error"] = rt.LastSyncError,

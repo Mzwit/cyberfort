@@ -10,6 +10,7 @@ internal sealed class TrayContext : ApplicationContext
     private string? _lastIncident;
     private string? _lastWifi;
     private bool? _lastFirewallOn;
+    private HashSet<string>? _lastPrivacy;
     private readonly ToolStripMenuItem _header = new() { Enabled = false };
     private readonly ToolStripMenuItem _quick, _full, _licence, _buy;
     private readonly System.Windows.Forms.Timer _timer = new();
@@ -134,6 +135,17 @@ internal sealed class TrayContext : ApplicationContext
         if (fwOn == false && _lastFirewallOn == true)
             _icon.ShowBalloonTip(10000, "Windows Firewall was turned off", "Open CYBERFORT > Firewall & Wi-Fi to turn it back on.", ToolTipIcon.Warning);
         if (fwOn is not null) _lastFirewallOn = fwOn;
+
+        if ((s["privacy"] as JsonObject)?["in_use"] is JsonArray using_)
+        {
+            var now = using_.OfType<JsonObject>().ToList();
+            var keys = now.Select(a => $"{a.Str("capability")}|{a.Str("app")}").ToHashSet();
+            if (_lastPrivacy is not null && PrivacyPrefs.Notify)
+                foreach (var a in now.Where(a => !_lastPrivacy.Contains($"{a.Str("capability")}|{a.Str("app")}")))
+                    _icon.ShowBalloonTip(6000, $"{a.Str("name")} is using your {PrivacyPage.Device(a).ToLowerInvariant()}",
+                        "If you didn't start this, open CYBERFORT > Webcam & mic.", ToolTipIcon.Info);
+            _lastPrivacy = keys;
+        }
 
         var today = DateOnly.FromDateTime(DateTime.Now);
         if (_lastReminder == today || !s.Bool("ok")) return;

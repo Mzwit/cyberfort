@@ -518,3 +518,56 @@ public sealed class NetworkWorker(AgentRuntime rt, ILogger<NetworkWorker> log) :
         };
     }
 }
+
+/// <summary>
+/// Webcam and microphone protection: every 2 seconds reads which apps Windows records as using the
+/// camera or microphone (all signed-in users). An app starting to use one raises an event; the app
+/// shows who is using them now and in the last 7 days, and notifies the user.
+/// </summary>
+public sealed class PrivacyWorker(AgentRuntime rt, ILogger<PrivacyWorker> log) : BackgroundService
+{
+    private HashSet<string>? _inUse;
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { Refresh(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                log.LogWarning("Webcam/microphone check failed: {Message}", e.Message);
+            }
+            await Task.Delay(TimeSpan.FromSeconds(2), ct);
+        }
+    }
+
+    private void Refresh()
+    {
+        var all = Cyberfort.Agent.Core.Privacy.CapabilityAccess.ReadAll();
+        var now = DateTimeOffset.UtcNow;
+        var inUse = all.Where(a => a.InUse).ToList();
+        var keys = inUse.Select(a => $"{a.Capability}|{a.App}|{a.UserSid}").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (_inUse is not null)
+            foreach (var a in inUse.Where(a => !_inUse.Contains($"{a.Capability}|{a.App}|{a.UserSid}")))
+            {
+                var what = a.Capability == Cyberfort.Agent.Core.Privacy.CapabilityAccess.Webcam ? "camera" : "microphone";
+                log.LogInformation("{App} started using the {Device}", a.App, what);
+                rt.Store.Enqueue("events", AgentRuntime.EventJson($"privacy.{what}_in_use", "info", $"{a.Name} started using the {what}"));
+            }
+        _inUse = keys;
+
+        System.Text.Json.Nodes.JsonObject J(Cyberfort.Agent.Core.Privacy.AppAccess a) => new()
+        {
+            ["capability"] = a.Capability, ["app"] = a.App, ["name"] = a.Name, ["packaged"] = a.Packaged,
+            ["in_use"] = a.InUse, ["last_start"] = a.LastStart, ["last_stop"] = a.LastStop,
+        };
+        var recent = all.Where(a => a.LastStart is { } t && now - t < TimeSpan.FromDays(7))
+            .OrderByDescending(a => a.InUse).ThenByDescending(a => a.LastStart).Take(40);
+        rt.Privacy = new System.Text.Json.Nodes.JsonObject
+        {
+            ["checked_at"] = now,
+            ["in_use"] = new System.Text.Json.Nodes.JsonArray([.. inUse.Select(a => (System.Text.Json.Nodes.JsonNode?)J(a))]),
+            ["recent"] = new System.Text.Json.Nodes.JsonArray([.. recent.Select(a => (System.Text.Json.Nodes.JsonNode?)J(a))]),
+        };
+    }
+}

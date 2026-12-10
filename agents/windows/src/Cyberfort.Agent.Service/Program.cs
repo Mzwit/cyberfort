@@ -39,6 +39,7 @@ builder.Services.AddHostedService<PipeServerWorker>();
 builder.Services.AddHostedService<WebProtectionWorker>();
 builder.Services.AddHostedService<RansomwareWorker>();
 builder.Services.AddHostedService<NetworkWorker>();
+builder.Services.AddHostedService<PrivacyWorker>();
 using var host = builder.Build();
 
 if (args.Length == 0 || args[0].StartsWith('-'))

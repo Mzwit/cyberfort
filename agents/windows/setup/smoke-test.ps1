@@ -159,6 +159,16 @@ $u = Ask ('{"cmd":"firewall_unblock","path":' + (ConvertTo-Json $fwExe) + '}')
 if (-not $u.ok -or @(Get-NetFirewallRule -Group CYBERFORT -ErrorAction SilentlyContinue).Count -ne 0) { Fail 'unblock left rules behind' }
 $b = Ask ('{"cmd":"firewall_block","path":' + (ConvertTo-Json $fwExe) + '}') # left in place to check uninstall removes it
 Write-Host 'Firewall & Wi-Fi OK: profiles read, program blocked and unblocked'
+# Webcam & mic: Windows' own usage record (simulated entry for this user: the runner has no camera).
+$camKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam\NonPackaged\C:#CyberfortSmoke#cam-test.exe'
+New-Item -Path $camKey -Force | Out-Null
+New-ItemProperty -Path $camKey -Name LastUsedTimeStart -PropertyType QWord -Value ([DateTime]::UtcNow.ToFileTimeUtc()) -Force | Out-Null
+New-ItemProperty -Path $camKey -Name LastUsedTimeStop -PropertyType QWord -Value 0 -Force | Out-Null
+$seen = $null
+for ($i = 0; $i -lt 15 -and -not $seen; $i++) { Start-Sleep 1; $seen = @((Ask '{"cmd":"status"}').privacy.in_use) | Where-Object { $_.app -eq 'C:\CyberfortSmoke\cam-test.exe' } }
+Remove-Item $camKey -Recurse -Force
+if (-not $seen) { Fail 'camera use recorded by Windows was not reported by the service' }
+Write-Host "Webcam & mic OK: $($seen | ConvertTo-Json -Compress)"
 
 # Real data for the screenshots: scan an EICAR test file so Quarantine and History have an entry.
 $scanDir = Join-Path $env:TEMP ('cf-shot-' + [guid]::NewGuid())
@@ -170,7 +180,7 @@ for ($i = 0; $i -lt 30 -and (Ask '{"cmd":"status"}').scan_running; $i++) { Start
 $p = Start-Process (Join-Path $dir 'CyberfortTray.exe') -ArgumentList "--screenshots `"$shots`"" -PassThru
 if (-not $p.WaitForExit(120000)) { $p.Kill(); Fail 'dashboard screenshot run did not finish' }
 $n = (Get-ChildItem $shots -Filter *.png -ErrorAction SilentlyContinue).Count
-if ($n -lt 11) { Fail "expected 10 dashboard screenshots and the setup window, got $n" }
+if ($n -lt 12) { Fail "expected 11 dashboard screenshots and the setup window, got $n" }
 Write-Host "Saved $n dashboard screenshots to $shots"
 $h = (Get-Content (Join-Path $shots 'handles.txt')).Split(' ') | ForEach-Object { [int]$_ }
 Write-Host "Window handles before/after 200 re-renders of every page: $($h[0]) / $($h[1])"
