@@ -33,4 +33,11 @@ public class HostsBudgetTests
         Assert.Equal(150_000, b.Length);
         Assert.Empty(t);
     }
+
+    [Fact]
+    public void MicrosoftServicesAreNeverTrackerEntries()
+    {
+        var (_, t) = HostsFile.Budget([], ["browser.pipe.aria.microsoft.com", "bat.bing.com", "tracker.example", "notmicrosoft.com"]);
+        Assert.Equal(["tracker.example", "notmicrosoft.com"], t);
+    }
 }

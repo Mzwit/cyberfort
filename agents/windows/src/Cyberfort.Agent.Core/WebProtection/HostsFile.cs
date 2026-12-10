@@ -98,9 +98,20 @@ public static class HostsFile
     /// <summary>Of <see cref="MaxEntries"/>, how many may be tracker domains when both lists are on.</summary>
     public const int MaxTrackerEntries = 40_000;
 
-    /// <summary>Phishing and malware domains first, then trackers, within <see cref="MaxEntries"/>.</summary>
+    /// <summary>
+    /// Microsoft's own services. Tracker entries for them are dropped: Microsoft Defender reports a hosts file that
+    /// redirects them as SettingsModifier:Win32/HostsFileHijack and blocks further changes to the file
+    /// (which would stop CYBERFORT from updating or removing its own section).
+    /// </summary>
+    private static readonly string[] OsOwned = ["microsoft.com", "microsoftonline.com", "windows.com", "windows.net", "windowsupdate.com", "msn.com", "bing.com", "live.com", "office.com", "office.net", "msedge.net", "azureedge.net", "azure.com", "skype.com", "xbox.com", "visualstudio.com", "msftncsi.com", "msauth.net", "clarity.ms", "linkedin.com", "github.com", "githubusercontent.com"];
+
+    public static bool IsOsOwned(string name) =>
+        OsOwned.Any(o => name.Equals(o, StringComparison.OrdinalIgnoreCase) || name.EndsWith("." + o, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Phishing and malware domains first, then trackers (minus Microsoft's own services), within <see cref="MaxEntries"/>.</summary>
     public static (string[] Blocked, string[] Trackers) Budget(IReadOnlyList<string> blocked, IReadOnlyList<string> trackers)
     {
+        trackers = [.. trackers.Where(t => !IsOsOwned(t))];
         var t = Math.Min(trackers.Count, Math.Min(MaxTrackerEntries, MaxEntries));
         var b = Math.Min(blocked.Count, MaxEntries - t);
         t = Math.Min(trackers.Count, MaxEntries - b);

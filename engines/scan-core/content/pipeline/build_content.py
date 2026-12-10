@@ -176,6 +176,9 @@ def build_web(out: Path, cap: int) -> int:
         print("web: no source produced domains; nothing to publish", file=sys.stderr)
         return 1
     trackers: dict[str, None] = {}
+    # Microsoft's own services are never listed as trackers: Microsoft Defender reports a hosts file that
+    # redirects them as SettingsModifier:Win32/HostsFileHijack and then blocks changes to the file.
+    os_owned = ("microsoft.com", "microsoftonline.com", "windows.com", "windows.net", "windowsupdate.com", "msn.com", "bing.com", "live.com", "office.com", "office.net", "msedge.net", "azureedge.net", "azure.com", "skype.com", "xbox.com", "visualstudio.com", "msftncsi.com", "msauth.net", "clarity.ms", "linkedin.com", "github.com", "githubusercontent.com")
     for src in TRACKER_SOURCES:
         try:
             domains = parse_domain_lines(_fetch_text(src["url"]), src["kind"])
@@ -184,7 +187,7 @@ def build_web(out: Path, cap: int) -> int:
             continue
         before = len(trackers)
         for d in domains[:60_000]:
-            if d not in seen:
+            if d not in seen and not any(d == o or d.endswith("." + o) for o in os_owned):
                 trackers.setdefault(d, None)
         used.append({k: src[k] for k in ("name", "url", "licence")} | {"trackers": len(trackers) - before})
     out.write_text(json.dumps({"format": 1, "built_at": datetime.now(UTC).isoformat(), "sources": used,

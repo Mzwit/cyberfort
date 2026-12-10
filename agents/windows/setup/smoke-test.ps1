@@ -240,6 +240,9 @@ Run "/uninstall /quiet /norestart /log `"$env:TEMP\cf-setup-u.log`""
 if (Get-Service CyberfortSvc -ErrorAction SilentlyContinue) { Fail 'service still registered after uninstall' }
 if (Test-Path (Join-Path $dir 'CyberfortTray.exe')) { Fail 'files left after uninstall' }
 if (Test-Path "$env:PUBLIC\Desktop\CYBERFORT.lnk") { Fail 'desktop shortcut left after uninstall' }
-if (Select-String -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Pattern 'CYBERFORT WEB PROTECTION' -Quiet) { Fail 'web protection entries left in the hosts file after uninstall' }
+if (Select-String -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Pattern 'CYBERFORT WEB PROTECTION' -Quiet) {
+  Get-MpThreatDetection -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "::warning::Defender detection: $((Get-MpThreat -ThreatID $_.ThreatID -ErrorAction SilentlyContinue).ThreatName) $($_.Resources -join ',')" }
+  Fail 'web protection entries left in the hosts file after uninstall'
+}
 if (@(Get-NetFirewallRule -Group CYBERFORT -ErrorAction SilentlyContinue).Count) { Fail 'CYBERFORT firewall rules left after uninstall' }
 Write-Host 'Uninstalled cleanly'
