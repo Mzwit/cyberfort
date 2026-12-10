@@ -12,11 +12,12 @@ from sqlalchemy import select
 from app.api.deps import DB, CurrentDevice, client_ip, require
 from app.core.config import get_settings
 from app.core.rbac import Perm
-from app.intel import content
+from app.intel import content, versions
 from app.models import (
     CveAffectedProduct,
     CveRecord,
     Device,
+    InstalledSoftware,
     ThreatIntelligenceSource,
     UpdatePackage,
     User,
@@ -24,6 +25,8 @@ from app.models import (
 )
 from app.schemas.common import (
     ContentPackageOut,
+    DeviceVulnerabilitiesOut,
+    DeviceVulnerabilityItem,
     CveAffectedOut,
     CveDetailOut,
     CveOut,
@@ -156,3 +159,63 @@ def agent_content(device: CurrentDevice, db: DB, request: Request,
         if p.component not in latest and content.in_rollout(device.id, p):
             latest[p.component] = p
     return [_agent_url(request, p) for p in latest.values()]
+
+
+_SEVERITY_ORDER = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}
+
+
+def _fixed_version(evidence: list[dict]) -> str | None:
+    """The version that fixes every matched CVE: the highest end_excluding bound, if all have one."""
+    best = None
+    for ev in evidence:
+        end = (ev.get("range") or {}).get("end_excluding")
+        if not end:
+            return None
+        if best is None or (versions.compare(end, best) or 0) > 0:
+            best = end
+    return best
+
+
+@agent_router.get("/vulnerabilities", response_model=DeviceVulnerabilitiesOut)
+def agent_vulnerabilities(device: CurrentDevice, db: DB):
+    """Vulnerability scan result for the calling device: open findings grouped per program (or the OS),
+    most urgent first. Matching runs on the server against the uploaded inventory and OS build."""
+    rows = db.execute(
+        select(VulnerabilityAssessment, CveRecord, InstalledSoftware)
+        .join(CveRecord, CveRecord.cve_id == VulnerabilityAssessment.cve_id)
+        .outerjoin(InstalledSoftware, InstalledSoftware.id == VulnerabilityAssessment.installed_software_id)
+        .where(VulnerabilityAssessment.device_id == device.id,
+               VulnerabilityAssessment.status.in_(["affected", "needs_review"]))).all()
+    groups: dict = {}
+    for a, c, sw in rows:
+        groups.setdefault(a.installed_software_id, []).append((a, c, sw))
+    items = []
+    for sw_id, members in groups.items():
+        sw = members[0][2]
+        evidence = [m[0].match_evidence or {} for m in members]
+        subject = sw.name if sw else (evidence[0].get("subject") or device.os_name or "Windows")
+        installed = sw.version if sw else evidence[0].get("installed_version")
+        affected = any(m[0].status == "affected" for m in members)
+        fixed = _fixed_version(evidence)
+        sev = max((m[1].severity for m in members if m[1].severity), key=lambda s: _SEVERITY_ORDER.get(s.upper(), 0), default=None)
+        risk_scores = [m[0].risk_score for m in members if m[0].risk_score is not None]
+        if sw is None:
+            advice = "Install the latest Windows updates (Settings > Windows Update)."
+        elif fixed:
+            advice = f"Update {subject} to version {fixed} or later."
+        else:
+            advice = f"Update {subject} to its latest version."
+        if not affected:
+            advice += " This match is not certain: check the version before acting."
+        members.sort(key=lambda m: (not m[1].in_cisa_kev, -(m[0].risk_score or 0)))
+        items.append(DeviceVulnerabilityItem(
+            subject=subject, installed_version=installed, fixed_version=fixed,
+            status="affected" if affected else "needs_review", severity=sev,
+            risk_score=max(risk_scores) if risk_scores else None,
+            in_cisa_kev=any(m[1].in_cisa_kev for m in members), is_os=sw is None,
+            cve_ids=[m[1].cve_id for m in members], advice=advice))
+    items.sort(key=lambda i: (i.status != "affected", not i.in_cisa_kev, -(i.risk_score or 0), i.subject.lower()))
+    assessed = max((a.assessed_at for a, _, _ in rows), default=None)
+    inventory_at = db.scalar(select(InstalledSoftware.last_seen_at).where(InstalledSoftware.device_id == device.id)
+                             .order_by(InstalledSoftware.last_seen_at.desc()).limit(1))
+    return DeviceVulnerabilitiesOut(assessed_at=assessed, inventory_at=inventory_at, items=items)

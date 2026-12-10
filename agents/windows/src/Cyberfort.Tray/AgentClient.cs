@@ -42,6 +42,8 @@ internal static class AgentClient
     public static Task<JsonObject> UpdateNowAsync() => SendAsync(new { cmd = "update_now" });
     public static Task<JsonObject> HistoryAsync() => SendAsync(new { cmd = "history" }, 15000);
     public static Task<JsonObject> ClearHistoryAsync() => SendAsync(new { cmd = "clear_history" });
+    public static Task<JsonObject> VulnerabilitiesAsync() => SendAsync(new { cmd = "vulnerabilities" }, 15000);
+    public static Task<JsonObject> VulnScanAsync() => SendAsync(new { cmd = "vuln_scan" });
     public static Task<JsonObject> QuarantineAsync() => SendAsync(new { cmd = "quarantine_list" }, 15000);
     public static Task<JsonObject> DeleteQuarantinedAsync(string id) => SendAsync(new { cmd = "quarantine_delete", id }, 15000);
 

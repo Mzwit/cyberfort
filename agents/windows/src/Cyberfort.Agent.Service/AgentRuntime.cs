@@ -44,6 +44,10 @@ public sealed class AgentRuntime : IDisposable
     public string? LastSyncError { get; set; }
     public DateTimeOffset? LastContentCheckAt { get; set; }
 
+    /// <summary>Set by the app's "Check now" on the Vulnerabilities page; the sync worker re-sends the inventory.</summary>
+    public volatile bool VulnScanRequested;
+    public volatile bool VulnScanRunning;
+
     public AgentRuntime(IOptions<AgentOptions> options, ILogger<ScanService> scanLog, ILogger<AgentRuntime> log)
     {
         Options = options.Value;

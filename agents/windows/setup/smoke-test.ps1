@@ -80,6 +80,16 @@ $status = Ask '{"cmd":"status"}'
 if ($status.settings.exclusions -notcontains 'C:\CyberfortSmokeTest') { Fail 'exclusion was not saved' }
 $set = Ask '{"cmd":"settings_set","exclusions":[]}'
 if (-not $set.ok) { Fail "settings_set (reset) failed: $($set.message)" }
+$v = Ask '{"cmd":"vulnerabilities"}'
+if (-not $v.ok) { Fail "vulnerabilities command failed: $($v.message)" }
+$vs = Ask '{"cmd":"vuln_scan"}'
+Write-Host "vulnerability check: $($vs.message)"
+if ($vs.ok) {
+  # End to end against the live server (free hosting can take ~50 s to wake). Reported, not fatal.
+  for ($i = 0; $i -lt 60; $i++) { Start-Sleep 2; $v = Ask '{"cmd":"vulnerabilities"}'; if ($v.checked_at -and -not $v.running) { break } }
+  if ($v.checked_at) { Write-Host "Vulnerability scan: $(@($v.result.items).Count) findings: $(($v.result.items | ForEach-Object { $_.subject }) -join ', ')" }
+  else { Write-Host "::warning::vulnerability check did not finish against the live server: $($v.error)" }
+}
 Write-Host 'Consumer install OK: files, autostart, shortcut, service running, trial active'
 
 # Real data for the screenshots: scan an EICAR test file so Quarantine and History have an entry.
@@ -92,7 +102,7 @@ for ($i = 0; $i -lt 30 -and (Ask '{"cmd":"status"}').scan_running; $i++) { Start
 $p = Start-Process (Join-Path $dir 'CyberfortTray.exe') -ArgumentList "--screenshots `"$shots`"" -PassThru
 if (-not $p.WaitForExit(120000)) { $p.Kill(); Fail 'dashboard screenshot run did not finish' }
 $n = (Get-ChildItem $shots -Filter *.png -ErrorAction SilentlyContinue).Count
-if ($n -lt 8) { Fail "expected 7 dashboard screenshots and the setup window, got $n" }
+if ($n -lt 9) { Fail "expected 8 dashboard screenshots and the setup window, got $n" }
 Write-Host "Saved $n dashboard screenshots to $shots"
 $h = (Get-Content (Join-Path $shots 'handles.txt')).Split(' ') | ForEach-Object { [int]$_ }
 Write-Host "Window handles before/after 200 re-renders of every page: $($h[0]) / $($h[1])"

@@ -169,6 +169,10 @@ public sealed class BackendClient : IDisposable
         }
     }
 
+    /// <summary>Vulnerability scan result for this device (raw JSON: assessed_at, inventory_at, items).</summary>
+    public Task<string> GetVulnerabilitiesAsync(CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "api/v1/agent/vulnerabilities", null, ct);
+
     public async Task<HeartbeatResponse> HeartbeatAsync(object heartbeat, CancellationToken ct = default) =>
         JsonSerializer.Deserialize<HeartbeatResponse>(
             await SendAsync(HttpMethod.Post, "api/v1/agent/heartbeat", JsonSerializer.Serialize(heartbeat, Json.Options), ct),

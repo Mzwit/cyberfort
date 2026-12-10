@@ -538,6 +538,26 @@ class VulnerabilityOut(BaseModel):
     resolved_at: datetime | None
 
 
+class DeviceVulnerabilityItem(BaseModel):
+    """One vulnerable program (or the OS) on the calling device, with every CVE that matched it."""
+    subject: str
+    installed_version: str | None
+    fixed_version: str | None  # lowest version that fixes every matched CVE, when the feeds record one
+    status: Literal["affected", "needs_review"]
+    severity: str | None
+    risk_score: float | None
+    in_cisa_kev: bool
+    is_os: bool
+    cve_ids: list[str]
+    advice: str
+
+
+class DeviceVulnerabilitiesOut(BaseModel):
+    assessed_at: datetime | None
+    inventory_at: datetime | None
+    items: list[DeviceVulnerabilityItem]
+
+
 class VulnerabilityStatusUpdate(Strict):
     status: Literal["mitigated", "needs_review"]
     note: str = Field(min_length=3, max_length=1000)

@@ -1282,6 +1282,142 @@
         "title": "DeviceUpdate",
         "type": "object"
       },
+      "DeviceVulnerabilitiesOut": {
+        "properties": {
+          "assessed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assessed At"
+          },
+          "inventory_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inventory At"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceVulnerabilityItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "assessed_at",
+          "inventory_at",
+          "items"
+        ],
+        "title": "DeviceVulnerabilitiesOut",
+        "type": "object"
+      },
+      "DeviceVulnerabilityItem": {
+        "description": "One vulnerable program (or the OS) on the calling device, with every CVE that matched it.",
+        "properties": {
+          "advice": {
+            "title": "Advice",
+            "type": "string"
+          },
+          "cve_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cve Ids",
+            "type": "array"
+          },
+          "fixed_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixed Version"
+          },
+          "in_cisa_kev": {
+            "title": "In Cisa Kev",
+            "type": "boolean"
+          },
+          "installed_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installed Version"
+          },
+          "is_os": {
+            "title": "Is Os",
+            "type": "boolean"
+          },
+          "risk_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Score"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "status": {
+            "enum": [
+              "affected",
+              "needs_review"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "installed_version",
+          "fixed_version",
+          "status",
+          "severity",
+          "risk_score",
+          "in_cisa_kev",
+          "is_os",
+          "cve_ids",
+          "advice"
+        ],
+        "title": "DeviceVulnerabilityItem",
+        "type": "object"
+      },
       "EnrollmentTokenCreate": {
         "additionalProperties": false,
         "properties": {
@@ -4940,6 +5076,33 @@
           }
         },
         "summary": "Device Token",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/v1/agent/vulnerabilities": {
+      "get": {
+        "description": "Vulnerability scan result for the calling device: open findings grouped per program (or the OS),\nmost urgent first. Matching runs on the server against the uploaded inventory and OS build.",
+        "operationId": "agent_vulnerabilities_api_v1_agent_vulnerabilities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceVulnerabilitiesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Agent Vulnerabilities",
         "tags": [
           "agent"
         ]

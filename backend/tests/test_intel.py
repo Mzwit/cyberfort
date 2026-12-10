@@ -459,3 +459,42 @@ def test_github_asset_packages_are_served_through_the_backend(client, owner, db,
     assert r.status_code == 302 and r.headers["location"].startswith("https://objects.githubusercontent.com/")
     assert seen == {"url": asset, "accept": "application/octet-stream"}
     assert client.get(f"/api/v1/agent/content/{row.id}/artifact", follow_redirects=False).status_code == 401
+
+
+def test_agent_vulnerability_scan_groups_findings_per_program(client, owner, db):
+    load_nvd(db, "CVE-2024-38063", "CVE-2023-4863", "CVE-2021-44228")
+    dev, d = _windows_device(db, client, owner, "Windows 10 Pro", "10.0.19045.4651", "22H2")
+    empty = client.get("/api/v1/agent/vulnerabilities", headers=dev["h"]).json()
+    assert empty["items"] == [] and empty["inventory_at"] is None
+
+    inv = {"collected_at": datetime.now(UTC).isoformat(), "items": [
+        {"name": "Mozilla Firefox (x64 en-US)", "vendor": "Mozilla", "version": "117.0"},
+        {"name": "Google Chrome", "vendor": "Google LLC", "version": "116.0.5845.188"},
+        {"name": "log4j", "vendor": "Apache", "version": "2.14.1"},
+    ]}
+    # Uploading the inventory runs the match straight away: no separate matching job is needed.
+    assert client.put("/api/v1/agent/inventory", headers=dev["h"], json=inv).status_code == 200
+    r = client.get("/api/v1/agent/vulnerabilities", headers=dev["h"])
+    assert r.status_code == 200
+    body = r.json()
+    assert body["inventory_at"] is not None and body["assessed_at"] is not None
+    by = {i["subject"]: i for i in body["items"]}
+    assert set(by) == {"Windows 10 Pro", "Mozilla Firefox (x64 en-US)", "log4j"}   # Chrome is already fixed
+    win = by["Windows 10 Pro"]
+    assert win["is_os"] and win["status"] == "affected" and "CVE-2024-38063" in win["cve_ids"]
+    assert win["fixed_version"] == "10.0.19045.4780" and "Windows Update" in win["advice"]
+    ff = by["Mozilla Firefox (x64 en-US)"]
+    assert ff["status"] == "affected" and ff["installed_version"] == "117.0" and "CVE-2023-4863" in ff["cve_ids"]
+    assert ff["fixed_version"] and ff["advice"].startswith("Update Mozilla Firefox")
+    assert by["log4j"]["status"] == "needs_review" and "not certain" in by["log4j"]["advice"]
+    statuses = [i["status"] for i in body["items"]]
+    assert statuses == sorted(statuses, key=lambda s: s != "affected")         # certain findings first
+
+    # Another device sees none of this device's findings.
+    other = enroll_device(client, owner["h"])
+    assert client.get("/api/v1/agent/vulnerabilities", headers=other["h"]).json()["items"] == []
+    # Updating Firefox clears it on the next inventory upload.
+    inv["items"][0]["version"] = "118.0"
+    client.put("/api/v1/agent/inventory", headers=dev["h"], json=inv)
+    subjects = {i["subject"] for i in client.get("/api/v1/agent/vulnerabilities", headers=dev["h"]).json()["items"]}
+    assert "Mozilla Firefox (x64 en-US)" not in subjects

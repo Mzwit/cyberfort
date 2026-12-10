@@ -140,6 +140,15 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
                 return QuarantineRestore(req["id"]?.GetValue<string>());
             case "settings_set":
                 return SetSettings(req, admin);
+            case "vulnerabilities":
+                return Vulnerabilities();
+            case "vuln_scan":
+                if (rt.Backend is null) return Error("This installation is not connected to the CYBERFORT server.");
+                if (!rt.IsProtected) return Error("Your trial has ended. Enter a licence key to check for vulnerabilities.");
+                rt.VulnScanRunning = true;
+                rt.VulnScanRequested = true;
+                rt.RequestSync();
+                return Ok("Checking your apps and Windows for known vulnerabilities…");
             default:
                 return Error("unknown command");
         }
@@ -186,6 +195,25 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
                 ["verdict"] = d.Verdict, ["action"] = d.Action,
             });
         return new JsonObject { ["ok"] = true, ["scans"] = scans, ["detections"] = detections };
+    }
+
+    /// <summary>Last vulnerability scan result as the server matched it (cached; works offline).</summary>
+    private JsonObject Vulnerabilities()
+    {
+        var o = new JsonObject
+        {
+            ["ok"] = true,
+            ["connected"] = rt.Backend is not null,
+            ["running"] = rt.VulnScanRunning,
+            ["error"] = rt.LastSyncError,
+            ["checked_at"] = rt.Store.GetSetting("vuln_checked_at"),
+        };
+        if (rt.Store.GetSetting("vuln_json") is { } json)
+        {
+            try { o["result"] = JsonNode.Parse(json); }
+            catch (JsonException) { /* a damaged cache is replaced on the next check */ }
+        }
+        return o;
     }
 
     private JsonObject QuarantineList()

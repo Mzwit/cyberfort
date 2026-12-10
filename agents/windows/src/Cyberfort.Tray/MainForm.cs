@@ -49,6 +49,7 @@ internal sealed class MainForm : Form
         Add(nav, Theme.G.Home, "Home", Home);
         Add(nav, Theme.G.Scan, "Scan", Scan);
         Add(nav, Theme.G.Lock, "Quarantine", new QuarantinePage());
+        Add(nav, Theme.G.Warning, "Vulnerabilities", new VulnerabilitiesPage());
         Add(nav, Theme.G.History, "History", new HistoryPage());
         Add(nav, Theme.G.Settings, "Settings", new SettingsPage());
         Add(nav, Theme.G.Key, "Licence", new LicencePage(_tray));

@@ -24,9 +24,16 @@ public sealed class SyncWorker(AgentRuntime rt, ILogger<SyncWorker> log) : Backg
         var nextInventory = DateTimeOffset.MinValue;
         var nextContent = DateTimeOffset.MinValue;
         var nextEnrolAttempt = DateTimeOffset.MinValue;
+        var nextVulnFetch = DateTimeOffset.MinValue;
         while (!ct.IsCancellationRequested)
         {
             var now = DateTimeOffset.UtcNow;
+            var vulnAttempt = false;
+            if (rt.VulnScanRequested)
+            {
+                rt.VulnScanRequested = false;
+                nextInventory = DateTimeOffset.MinValue;
+            }
             try
             {
                 if (rt.Credentials() is null)
@@ -60,8 +67,17 @@ public sealed class SyncWorker(AgentRuntime rt, ILogger<SyncWorker> log) : Backg
                         var items = WindowsSoftwareInventory.Collect();
                         rt.Store.Enqueue("inventory", JsonSerializer.Serialize(new { collected_at = now, items }, Json.Options));
                         nextInventory = now.AddHours(24);
+                        nextVulnFetch = DateTimeOffset.MinValue; // the server matches on upload: fetch right after
                     }
                     await FlushOutboxAsync(ct);
+                    if (now >= nextVulnFetch)
+                    {
+                        vulnAttempt = true;
+                        var json = await rt.Backend.GetVulnerabilitiesAsync(ct);
+                        rt.Store.SetSetting("vuln_json", json);
+                        rt.Store.SetSetting("vuln_checked_at", DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+                        nextVulnFetch = DateTimeOffset.UtcNow.AddHours(6); // feeds re-match on the server every few hours
+                    }
                 }
             }
             catch (HttpRequestException e)
@@ -79,6 +95,7 @@ public sealed class SyncWorker(AgentRuntime rt, ILogger<SyncWorker> log) : Backg
                 rt.LastSyncError = $"The CYBERFORT server refused the request ({(int?)e.Status}). Retrying.";
                 log.LogWarning("Backend error: {Message}", e.Message);
             }
+            if (vulnAttempt || rt.Credentials() is null) rt.VulnScanRunning = false;
             // Sleep until the next flush, or earlier when a licence was activated or a sync was requested.
             if (await rt.SyncNow.WaitAsync(TimeSpan.FromSeconds(rt.Options.OutboxFlushSeconds), ct))
                 nextHeartbeat = nextContent = nextEnrolAttempt = DateTimeOffset.MinValue;

@@ -297,6 +297,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/vulnerabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agent Vulnerabilities
+         * @description Vulnerability scan result for the calling device: open findings grouped per program (or the OS),
+         *     most urgent first. Matching runs on the server against the uploaded inventory and OS build.
+         */
+        get: operations["agent_vulnerabilities_api_v1_agent_vulnerabilities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai-models": {
         parameters: {
             query?: never;
@@ -1411,6 +1432,44 @@ export interface components {
             group_id?: string | null;
             /** Policy Id */
             policy_id?: string | null;
+        };
+        /** DeviceVulnerabilitiesOut */
+        DeviceVulnerabilitiesOut: {
+            /** Assessed At */
+            assessed_at: string | null;
+            /** Inventory At */
+            inventory_at: string | null;
+            /** Items */
+            items: components["schemas"]["DeviceVulnerabilityItem"][];
+        };
+        /**
+         * DeviceVulnerabilityItem
+         * @description One vulnerable program (or the OS) on the calling device, with every CVE that matched it.
+         */
+        DeviceVulnerabilityItem: {
+            /** Advice */
+            advice: string;
+            /** Cve Ids */
+            cve_ids: string[];
+            /** Fixed Version */
+            fixed_version: string | null;
+            /** In Cisa Kev */
+            in_cisa_kev: boolean;
+            /** Installed Version */
+            installed_version: string | null;
+            /** Is Os */
+            is_os: boolean;
+            /** Risk Score */
+            risk_score: number | null;
+            /** Severity */
+            severity: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "affected" | "needs_review";
+            /** Subject */
+            subject: string;
         };
         /** EnrollmentTokenCreate */
         EnrollmentTokenCreate: {
@@ -2923,6 +2982,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_vulnerabilities_api_v1_agent_vulnerabilities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceVulnerabilitiesOut"];
                 };
             };
         };

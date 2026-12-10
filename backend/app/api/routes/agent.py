@@ -1,12 +1,15 @@
 """Endpoints called by CYBERFORT agents (Windows service / Android app) using device credentials."""
+import logging
 import time
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.dialects.postgresql import insert
 
 from app.api.deps import DB, CurrentDevice, client_ip, rate_limit
+from app.intel import matcher
 from app.core.config import get_settings
 from app.core.security import create_access_token, hash_secret, new_secret, secrets_equal
 from app.models import (
@@ -50,6 +53,7 @@ from app.services import audit, device_binding, licensing
 from app.services.auth import credential_epoch
 from app.services.inventory import replace_snapshot
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/agent", tags=["agent"])
 _NOTIFY_SEVERITIES = {"high", "critical"}
 
@@ -296,6 +300,15 @@ def upload_inventory(body: InventoryUpload, device: CurrentDevice, db: DB):
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Too many inventory items")
     result = replace_snapshot(db, device.id, body.items)
     db.commit()
+    # Vulnerability scan: match the new inventory (and OS build) against the CVE database straight away,
+    # so the app can show results without waiting for the scheduled re-match. A failure here must not
+    # lose the inventory, which is already stored; the scheduled match retries.
+    try:
+        matcher.assess_device(db, device)
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        log.exception("vulnerability matching after inventory upload failed for device %s", device.id)
     return result
 
 
