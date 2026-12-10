@@ -53,6 +53,21 @@ internal sealed class TrayContext : ApplicationContext
         if (showWindow) ShowWindow();
     }
 
+    /// <summary>Game, movie and work profile: a full-screen game, video or presentation is in front.</summary>
+    private string? _profile;
+    private DateTime _profileSentAt;
+
+    private async Task UpdateProfileAsync()
+    {
+        var reason = UserState.Busy();
+        if (reason == _profile && (reason is null || DateTime.UtcNow - _profileSentAt < TimeSpan.FromMinutes(1))) return;
+        _profile = reason;
+        _profileSentAt = DateTime.UtcNow;
+        await AgentClient.SendAsync(new { cmd = "profile_busy", busy = reason is not null, reason });
+    }
+
+    private bool Quiet => _profile is not null && (_status["settings"]?["quiet_when_busy"]?.GetValue<bool>() ?? true);
+
     public async Task RefreshAsync()
     {
         if (_busy) return;
@@ -60,12 +75,13 @@ internal sealed class TrayContext : ApplicationContext
         try
         {
             _status = await AgentClient.StatusAsync();
+            await UpdateProfileAsync();
             Apply();
         }
         finally
         {
             _busy = false;
-            _timer.Interval = _form is { Visible: true } ? 1500 : 30000;
+            _timer.Interval = _form is { Visible: true } ? 1500 : 5000;
         }
     }
 
@@ -128,11 +144,11 @@ internal sealed class TrayContext : ApplicationContext
         var net = s["network"] as JsonObject;
         var wifi = (net?["wifi"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault();
         var wifiKey = wifi is null ? "" : $"{wifi.Str("ssid")}|{wifi.Str("rating")}";
-        if (wifi is not null && _lastWifi is not null && wifiKey != _lastWifi && wifi.Str("rating") == "unsafe")
+        if (wifi is not null && _lastWifi is not null && wifiKey != _lastWifi && wifi.Str("rating") == "unsafe" && !Quiet)
             _icon.ShowBalloonTip(10000, $"Unsafe Wi-Fi: {wifi.Str("ssid")}", wifi.Str("advice") ?? "", ToolTipIcon.Warning);
         if (net is not null) _lastWifi = wifiKey;
         var fwOn = net?["firewall_on"]?.GetValue<bool>();
-        if (fwOn == false && _lastFirewallOn == true)
+        if (fwOn == false && _lastFirewallOn == true && !Quiet)
             _icon.ShowBalloonTip(10000, "Windows Firewall was turned off", "Open CYBERFORT > Firewall & Wi-Fi to turn it back on.", ToolTipIcon.Warning);
         if (fwOn is not null) _lastFirewallOn = fwOn;
 
@@ -140,7 +156,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             var now = using_.OfType<JsonObject>().ToList();
             var keys = now.Select(a => $"{a.Str("capability")}|{a.Str("app")}").ToHashSet();
-            if (_lastPrivacy is not null && PrivacyPrefs.Notify)
+            if (_lastPrivacy is not null && PrivacyPrefs.Notify && !Quiet)
                 foreach (var a in now.Where(a => !_lastPrivacy.Contains($"{a.Str("capability")}|{a.Str("app")}")))
                     _icon.ShowBalloonTip(6000, $"{a.Str("name")} is using your {PrivacyPage.Device(a).ToLowerInvariant()}",
                         "If you didn't start this, open CYBERFORT > Webcam & mic.", ToolTipIcon.Info);
@@ -148,7 +164,7 @@ internal sealed class TrayContext : ApplicationContext
         }
 
         var today = DateOnly.FromDateTime(DateTime.Now);
-        if (_lastReminder == today || !s.Bool("ok")) return;
+        if (_lastReminder == today || !s.Bool("ok") || Quiet) return;
         if (s.Str("state") == "expired")
         {
             _lastReminder = today;
@@ -252,4 +268,23 @@ internal sealed class TrayContext : ApplicationContext
         }
         base.Dispose(disposing);
     }
+}
+
+/// <summary>Whether Windows reports a full-screen app in front (SHQueryUserNotificationState).</summary>
+internal static partial class UserState
+{
+    public static string? Busy()
+    {
+        if (SHQueryUserNotificationState(out var state) != 0) return null;
+        return state switch
+        {
+            2 => "full-screen app",   // QUNS_BUSY
+            3 => "game",              // QUNS_RUNNING_D3D_FULL_SCREEN
+            4 => "presentation",      // QUNS_PRESENTATION_MODE
+            _ => null,
+        };
+    }
+
+    [System.Runtime.InteropServices.LibraryImport("shell32.dll")]
+    private static partial int SHQueryUserNotificationState(out int state);
 }

@@ -12,7 +12,7 @@ using Microsoft.Extensions.Options;
 namespace Cyberfort.Agent.Service;
 
 public sealed record UserSettings(bool RealtimeEnabled, bool ScheduledScans, List<string> Exclusions, bool WebProtection = true,
-    bool RansomwareProtection = true, bool BehaviourMonitoring = true);
+    bool RansomwareProtection = true, bool BehaviourMonitoring = true, bool QuietWhenBusy = true, bool PostponeOnBattery = true);
 
 public sealed record ScanProgress(ScanType Type, DateTimeOffset StartedAt, string Location, int Index, int Count);
 
@@ -64,6 +64,12 @@ public sealed class AgentRuntime : IDisposable
 
     /// <summary>Apps using the camera or microphone now and recently (refreshed by PrivacyWorker).</summary>
     public System.Text.Json.Nodes.JsonObject? Privacy { get; set; }
+
+    /// <summary>Set by the app while a full-screen game, film or presentation runs (game/movie/work profile).</summary>
+    public DateTimeOffset UserBusyUntil { get; set; }
+    public string? UserBusyReason { get; set; }
+    public System.Text.Json.Nodes.JsonObject? Junk { get; set; }
+    public volatile bool JunkRunning;
 
     public bool BehaviourMonitorActive { get; set; }
     public string? BehaviourError { get; set; }

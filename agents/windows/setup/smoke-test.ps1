@@ -187,6 +187,30 @@ for ($i = 0; $i -lt 10 -and -not $hit; $i++) { $hit = @((Ask '{"cmd":"behaviour_
 if (-not $hit -or $hit[0].action -ne 'stopped' -or $hit[0].rule -ne 'T1490.shadow-delete') { Fail "behaviour alert missing or wrong: $($hit | ConvertTo-Json -Compress)" }
 Remove-Item $simDir -Recurse -Force
 Write-Host "Threat defence OK: $($hit[0].title), $($hit[0].action)"
+# Optimizer: an old temporary file is found and cleaned; a fresh one and anything outside Temp stay.
+$junkOld = Join-Path $env:TEMP 'cf-junk-old.tmp'; $junkNew = Join-Path $env:TEMP 'cf-junk-new.tmp'
+[IO.File]::WriteAllBytes($junkOld, (New-Object byte[] 4096)); [IO.File]::WriteAllBytes($junkNew, (New-Object byte[] 4096))
+(Get-Item $junkOld).LastWriteTime = (Get-Date).AddDays(-3)
+$null = Ask '{"cmd":"junk_scan"}'
+for ($i = 0; $i -lt 120 -and (Ask '{"cmd":"junk_status"}').running; $i++) { Start-Sleep 1 }
+$js = Ask '{"cmd":"junk_status"}'
+if (@($js.result.items).Count -lt 6) { Fail "optimizer found $(@($js.result.items).Count) areas" }
+Write-Host "junk: $(($js.result.items | ForEach-Object { "$($_.name) $($_.bytes)" }) -join '; ')"
+$null = Ask '{"cmd":"junk_clean","ids":["user_temp"]}'
+for ($i = 0; $i -lt 120 -and (Ask '{"cmd":"junk_status"}').running; $i++) { Start-Sleep 1 }
+if (Test-Path $junkOld) { Fail 'old temporary file was not cleaned' }
+if (-not (Test-Path $junkNew)) { Fail 'fresh temporary file was deleted' }
+Remove-Item $junkNew
+if (-not (Ask '{"cmd":"startup_list"}').ok) { Fail 'startup_list failed' }
+# Rescue: scan at restart can be scheduled and cancelled (the offline scan would reboot the runner, so it isn't run).
+$null = Ask '{"cmd":"rescue_boot_scan"}'
+if (-not (Ask '{"cmd":"status"}').boot_scan_pending) { Fail 'scan at restart was not scheduled' }
+$null = Ask '{"cmd":"rescue_boot_scan","cancel":true}'
+if ((Ask '{"cmd":"status"}').boot_scan_pending) { Fail 'scan at restart was not cancelled' }
+$null = Ask '{"cmd":"profile_busy","busy":true,"reason":"game"}'
+if ((Ask '{"cmd":"status"}').profile -ne 'game') { Fail 'game profile not reported' }
+$null = Ask '{"cmd":"profile_busy","busy":false}'
+Write-Host 'Optimizer, profiles and rescue OK'
 
 # Real data for the screenshots: scan an EICAR test file so Quarantine and History have an entry.
 $scanDir = Join-Path $env:TEMP ('cf-shot-' + [guid]::NewGuid())
@@ -198,7 +222,7 @@ for ($i = 0; $i -lt 30 -and (Ask '{"cmd":"status"}').scan_running; $i++) { Start
 $p = Start-Process (Join-Path $dir 'CyberfortTray.exe') -ArgumentList "--screenshots `"$shots`"" -PassThru
 if (-not $p.WaitForExit(120000)) { $p.Kill(); Fail 'dashboard screenshot run did not finish' }
 $n = (Get-ChildItem $shots -Filter *.png -ErrorAction SilentlyContinue).Count
-if ($n -lt 13) { Fail "expected 12 dashboard screenshots and the setup window, got $n" }
+if ($n -lt 14) { Fail "expected 13 dashboard screenshots and the setup window, got $n" }
 Write-Host "Saved $n dashboard screenshots to $shots"
 $h = (Get-Content (Join-Path $shots 'handles.txt')).Split(' ') | ForEach-Object { [int]$_ }
 Write-Host "Window handles before/after 200 re-renders of every page: $($h[0]) / $($h[1])"

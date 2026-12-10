@@ -53,6 +53,7 @@ internal sealed class MainForm : Form
         Add(nav, Theme.G.Folder, "Ransomware", new RansomwarePage());
         Add(nav, Theme.G.Globe, "Firewall & Wi-Fi", new NetworkPage());
         Add(nav, Theme.G.Camera, "Webcam & mic", new PrivacyPage());
+        Add(nav, Theme.G.Sync, "Optimizer", new OptimizerPage());
         Add(nav, Theme.G.Warning, "Vulnerabilities", new VulnerabilitiesPage());
         Add(nav, Theme.G.History, "History", new HistoryPage());
         Add(nav, Theme.G.Settings, "Settings", new SettingsPage());

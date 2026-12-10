@@ -23,6 +23,7 @@
   <ItemGroup>
     <Compile Include="..\Cyberfort.Agent.Core\Ipc\AgentPipe.cs" Link="AgentPipe.cs" />
     <Compile Include="..\Cyberfort.Agent.Core\Privacy\CapabilityAccess.cs" Link="CapabilityAccess.cs" />
+    <Compile Include="..\Cyberfort.Agent.Core\Optimizer\StartupApps.cs" Link="StartupApps.cs" />
   </ItemGroup>
 
 </Project>

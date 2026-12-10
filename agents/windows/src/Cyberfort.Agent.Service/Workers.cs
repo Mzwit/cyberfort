@@ -203,6 +203,7 @@ public sealed class SyncWorker(AgentRuntime rt, ILogger<SyncWorker> log) : Backg
 }
 
 [SupportedOSPlatform("windows")]
+/// <remarks>Scheduled scans wait while a full-screen app runs (game/movie/work profile) or on battery, if those settings are on.</remarks>
 public sealed class ScheduledScanWorker(AgentRuntime rt, ILogger<ScheduledScanWorker> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -212,7 +213,18 @@ public sealed class ScheduledScanWorker(AgentRuntime rt, ILogger<ScheduledScanWo
             var now = DateTimeOffset.UtcNow;
             try
             {
-                if (!rt.IsProtected || rt.ScanRunning || !rt.Settings.ScheduledScans) { }
+                var settings = rt.Settings;
+                if (rt.Store.GetSetting("boot_scan_pending") == "1" && rt.IsProtected && !rt.ScanRunning)
+                {
+                    // Rescue scan requested for the next restart: runs as soon as the service starts.
+                    rt.Store.SetSetting("boot_scan_pending", "0");
+                    log.LogWarning("Running the full scan requested for this restart");
+                    rt.Store.Enqueue("events", AgentRuntime.EventJson("scan.boot_rescue", "info", "Full scan at restart started"));
+                    await rt.RunScanAsync(ScanType.Full, ct);
+                }
+                var busy = settings.QuietWhenBusy && rt.UserBusyUntil > now;
+                var battery = settings.PostponeOnBattery && OperatingSystem.IsWindows() && Power.OnBattery();
+                if (!rt.IsProtected || rt.ScanRunning || !settings.ScheduledScans || busy || battery) { }
                 else if (Schedule.IsDue(rt.Options.FullScanCron, rt.Store.LastScanFinished("full"), rt.InstalledAt, now))
                     await rt.RunScanAsync(ScanType.Full, ct);
                 else if (Schedule.IsDue(rt.Options.QuickScanCron, rt.Store.LastScanFinished("quick"), rt.InstalledAt, now))

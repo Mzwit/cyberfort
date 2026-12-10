@@ -76,7 +76,7 @@ internal static class AgentClient
     }
 
     /// <summary>Commands the elevated helper (--admin) is allowed to send.</summary>
-    public static readonly string[] AdminCommands = ["quarantine_restore", "settings_set", "filesafe_restore", "ransom_restore", "firewall_on", "firewall_block", "firewall_unblock"];
+    public static readonly string[] AdminCommands = ["quarantine_restore", "settings_set", "filesafe_restore", "ransom_restore", "firewall_on", "firewall_block", "firewall_unblock", "junk_clean", "startup_set", "rescue_offline"];
 
     /// <summary>Asks the already-running tray instance to show its window.</summary>
     public static void SignalOpen()

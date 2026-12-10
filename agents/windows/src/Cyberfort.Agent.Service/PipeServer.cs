@@ -160,6 +160,37 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
                 if (string.IsNullOrEmpty(path)) return Error("No program selected.");
                 return FirewallAction(() => Cyberfort.Agent.Core.Network.WindowsFirewall.Unblock(path), $"{Path.GetFileName(path)} can use the network again.", "firewall.app_unblocked");
             }
+            case "profile_busy":
+                rt.UserBusyUntil = req["busy"]?.GetValue<bool>() == true ? DateTimeOffset.UtcNow.AddMinutes(2) : DateTimeOffset.MinValue;
+                rt.UserBusyReason = req["reason"]?.GetValue<string>();
+                return Ok("ok");
+            case "junk_scan":
+                return JunkScan(clean: null);
+            case "junk_clean":
+                if (!admin) return Error(NeedsAdmin, needsAdmin: true);
+                return JunkScan(clean: (req["ids"] as JsonArray)?.Select(x => x?.GetValue<string>() ?? "").ToHashSet() ?? []);
+            case "junk_status":
+                return new JsonObject { ["ok"] = true, ["running"] = rt.JunkRunning, ["result"] = rt.Junk?.DeepClone() };
+            case "startup_list":
+                return StartupList();
+            case "startup_set":
+                if (!admin) return Error(NeedsAdmin, needsAdmin: true);
+                try
+                {
+                    Cyberfort.Agent.Core.Optimizer.StartupApps.SetEnabled(req["location"]?.GetValue<string>() ?? "", req["name"]?.GetValue<string>() ?? "",
+                        req["enabled"]?.GetValue<bool>() ?? true);
+                    return Ok("Startup setting changed.");
+                }
+                catch (Exception e) when (e is ArgumentException or UnauthorizedAccessException or System.Security.SecurityException or IOException)
+                {
+                    return Error($"Couldn't change it: {e.Message}");
+                }
+            case "rescue_boot_scan":
+                rt.Store.SetSetting("boot_scan_pending", req["cancel"]?.GetValue<bool>() == true ? "0" : "1");
+                return Ok(req["cancel"]?.GetValue<bool>() == true ? "Scan at restart cancelled." : "CYBERFORT will scan the whole PC as soon as Windows restarts.");
+            case "rescue_offline":
+                if (!admin) return Error(NeedsAdmin, needsAdmin: true);
+                return StartDefenderOffline();
             case "behaviour_recent":
                 lock (BehaviourWorker.Recent)
                     return new JsonObject { ["ok"] = true, ["items"] = new JsonArray([.. BehaviourWorker.Recent.Select(x => (JsonNode?)x.DeepClone())]) };
@@ -262,6 +293,72 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
         rt.Store.Enqueue("events", AgentRuntime.EventJson(eventType, "info", done));
         rt.NetworkChanged.Set();
         return Ok(done);
+    }
+
+    private JsonObject JunkScan(HashSet<string>? clean)
+    {
+        if (rt.JunkRunning) return Error("The optimizer is already working.");
+        rt.JunkRunning = true;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var items = new JsonArray();
+                long freed = 0, deleted = 0;
+                foreach (var area in Cyberfort.Agent.Core.Optimizer.JunkCleaner.WindowsAreas())
+                {
+                    if (clean is not null && clean.Contains(area.Id))
+                    {
+                        var r = Cyberfort.Agent.Core.Optimizer.JunkCleaner.Clean(area);
+                        freed += r.BytesFreed;
+                        deleted += r.Deleted;
+                    }
+                    var m = Cyberfort.Agent.Core.Optimizer.JunkCleaner.Measure(area);
+                    items.Add(new JsonObject { ["id"] = m.Id, ["name"] = m.Name, ["files"] = m.Files, ["bytes"] = m.Bytes });
+                }
+                rt.Junk = new JsonObject
+                {
+                    ["checked_at"] = DateTimeOffset.UtcNow, ["items"] = items,
+                    ["cleaned"] = clean is null ? null : new JsonObject { ["files"] = deleted, ["bytes"] = freed },
+                };
+                if (clean is not null)
+                    rt.Store.Enqueue("events", AgentRuntime.EventJson("optimizer.cleaned", "info", $"Optimizer removed {deleted} junk files ({freed / (1024 * 1024)} MB)"));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                log.LogWarning("Optimizer failed: {Message}", e.Message);
+            }
+            finally { rt.JunkRunning = false; }
+        });
+        return Ok(clean is null ? "Looking for junk files…" : "Cleaning…");
+    }
+
+    private static JsonObject StartupList()
+    {
+        // The service runs as SYSTEM, so only the all-users entries are meaningful here; the app lists the user's own.
+        var items = new JsonArray();
+        foreach (var a in Cyberfort.Agent.Core.Optimizer.StartupApps.List(includePerUser: false))
+            items.Add(new JsonObject { ["name"] = a.Name, ["command"] = a.Command, ["location"] = a.Location, ["enabled"] = a.Enabled, ["per_user"] = false });
+        return new JsonObject { ["ok"] = true, ["items"] = items };
+    }
+
+    private JsonObject StartDefenderOffline()
+    {
+        var d = Cyberfort.Agent.Core.Status.DefenderStatusReader.Read();
+        if (d.AntivirusEnabled is null)
+            return Error("Microsoft Defender isn't available on this PC, so its offline (rescue) scan can't run.");
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+                "-NoProfile -NonInteractive -Command Start-MpWDOScan") { UseShellExecute = false, CreateNoWindow = true };
+            using var p = System.Diagnostics.Process.Start(psi);
+            rt.Store.Enqueue("events", AgentRuntime.EventJson("scan.offline_rescue", "info", "Microsoft Defender Offline scan started (PC restarts)"));
+            return Ok("Windows will restart in a moment and run the offline scan. It takes about 15 minutes.");
+        }
+        catch (System.ComponentModel.Win32Exception e)
+        {
+            return Error($"Couldn't start the offline scan: {e.Message}");
+        }
     }
 
     private JsonObject FileSafeRecent()
@@ -394,6 +491,8 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
         var web = req["web_protection"]?.GetValue<bool>() ?? current.WebProtection;
         var ransom = req["ransomware_protection"]?.GetValue<bool>() ?? current.RansomwareProtection;
         var behaviour = req["behaviour_monitoring"]?.GetValue<bool>() ?? current.BehaviourMonitoring;
+        var quiet = req["quiet_when_busy"]?.GetValue<bool>() ?? current.QuietWhenBusy;
+        var battery = req["postpone_on_battery"]?.GetValue<bool>() ?? current.PostponeOnBattery;
         var exclusions = req["exclusions"] is JsonArray arr
             ? arr.Select(x => x?.GetValue<string>()?.Trim() ?? "")
                 .Where(x => x.Length is > 2 and < 1024 && Path.IsPathFullyQualified(x))
@@ -402,7 +501,7 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
         var lowers = (!realtime && current.RealtimeEnabled) || (!scheduled && current.ScheduledScans) || (!web && current.WebProtection) || (!ransom && current.RansomwareProtection) || (!behaviour && current.BehaviourMonitoring)
                      || exclusions.Any(x => !current.Exclusions.Contains(x, StringComparer.OrdinalIgnoreCase));
         if (lowers && !admin) return Error(NeedsAdmin, needsAdmin: true);
-        rt.SaveSettings(new UserSettings(realtime, scheduled, exclusions, web, ransom, behaviour));
+        rt.SaveSettings(new UserSettings(realtime, scheduled, exclusions, web, ransom, behaviour, quiet, battery));
         log.LogInformation("Settings changed: realtime={Realtime} scheduled={Scheduled} exclusions={Count}", realtime, scheduled, exclusions.Count);
         return Ok("Settings saved.");
     }
@@ -497,6 +596,8 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
                 ["web_protection"] = settings.WebProtection,
                 ["ransomware_protection"] = settings.RansomwareProtection,
                 ["behaviour_monitoring"] = settings.BehaviourMonitoring,
+                ["quiet_when_busy"] = settings.QuietWhenBusy,
+                ["postpone_on_battery"] = settings.PostponeOnBattery,
                 ["exclusions"] = new JsonArray([.. settings.Exclusions.Select(x => (JsonNode?)JsonValue.Create(x))]),
                 ["quick_scan_cron"] = rt.Options.QuickScanCron, ["full_scan_cron"] = rt.Options.FullScanCron,
             },
@@ -509,6 +610,8 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
             ["ransomware"] = RansomStatus(settings),
             ["network"] = rt.Network?.DeepClone(),
             ["privacy"] = rt.Privacy?.DeepClone(),
+            ["profile"] = rt.UserBusyUntil > DateTimeOffset.UtcNow ? rt.UserBusyReason ?? "busy" : null,
+            ["boot_scan_pending"] = rt.Store.GetSetting("boot_scan_pending") == "1",
             ["behaviour"] = new JsonObject
             {
                 ["enabled"] = settings.BehaviourMonitoring, ["active"] = rt.BehaviourMonitorActive, ["error"] = rt.BehaviourError,
