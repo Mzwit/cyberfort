@@ -55,7 +55,7 @@ public static class FirewallRules
 }
 
 [SupportedOSPlatform("windows")]
-public static class WindowsFirewall
+public static partial class WindowsFirewall
 {
     private static dynamic Policy() =>
         Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FwPolicy2", throwOnError: true)!)!;
@@ -80,6 +80,7 @@ public static class WindowsFirewall
     public static void Block(string exePath)
     {
         if (!FirewallRules.CanBlock(exePath, out var why)) throw new ArgumentException(why, nameof(exePath));
+        exePath = LongPath(exePath);
         var policy = Policy();
         foreach (var inbound in new[] { true, false })
         {
@@ -101,6 +102,7 @@ public static class WindowsFirewall
 
     public static void Unblock(string exePath)
     {
+        exePath = LongPath(exePath);
         var policy = Policy();
         RemoveNamed(policy, FirewallRules.RuleName(exePath, true));
         RemoveNamed(policy, FirewallRules.RuleName(exePath, false));
@@ -139,6 +141,21 @@ public static class WindowsFirewall
         }
         return list;
     }
+
+    /// <summary>
+    /// Windows Firewall rejects 8.3 short paths such as C:\Users\RUNNER~1\... (E_INVALIDARG on Rules.Add),
+    /// so rules always use the long form. Falls back to the given path if Windows can't expand it.
+    /// </summary>
+    public static string LongPath(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var buffer = new char[32768];
+        var n = GetLongPathNameW(full, buffer, (uint)buffer.Length);
+        return n > 0 && n < buffer.Length ? new string(buffer, 0, (int)n) : full;
+    }
+
+    [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    private static partial uint GetLongPathNameW(string shortPath, [Out] char[] longPath, uint bufferLength);
 
     private static void Step(string what, Action set)
     {
