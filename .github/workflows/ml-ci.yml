@@ -7,6 +7,10 @@ on:
     paths: ["ml/**", "engines/scan-core/src/**", ".github/workflows/ml-ci.yml"]
 permissions:
   contents: read
+# Saves free Actions minutes: a newer push to the same branch cancels the older run.
+concurrency:
+  group: ml-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 jobs:
   pipeline:
     runs-on: ubuntu-latest

@@ -8,6 +8,10 @@ on:
     paths: ["agents/windows/**", "engines/scan-core/**", ".github/workflows/windows-agent-ci.yml"]
 permissions:
   contents: read
+# Saves free Actions minutes: a newer push to the same branch cancels the older run.
+concurrency:
+  group: windows-agent-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 jobs:
   test:
     runs-on: windows-latest

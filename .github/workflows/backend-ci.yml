@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+# Saves free Actions minutes: a newer push to the same branch cancels the older run.
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 jobs:
   test:
     runs-on: ubuntu-latest

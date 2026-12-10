@@ -10,6 +10,10 @@ permissions:
 defaults:
   run:
     working-directory: portal
+# Saves free Actions minutes: a newer push to the same branch cancels the older run.
+concurrency:
+  group: portal-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 jobs:
   check:
     runs-on: ubuntu-latest

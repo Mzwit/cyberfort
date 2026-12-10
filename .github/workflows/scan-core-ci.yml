@@ -7,6 +7,10 @@ on:
     paths: ["engines/scan-core/**", ".github/workflows/scan-core-ci.yml"]
 permissions:
   contents: read
+# Saves free Actions minutes: a newer push to the same branch cancels the older run.
+concurrency:
+  group: scan-core-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 jobs:
   test:
     strategy:
