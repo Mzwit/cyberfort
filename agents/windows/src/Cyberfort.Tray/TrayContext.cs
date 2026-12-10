@@ -164,8 +164,21 @@ internal sealed class TrayContext : ApplicationContext
             var file = Path.Combine(dir, $"{++i:00}-{new string(name.Where(char.IsLetter).ToArray()).ToLowerInvariant()}.png");
             bmp.Save(file, System.Drawing.Imaging.ImageFormat.Png);
         }
+        // Regression check for the handle leak: re-render every page many times and report handle growth.
+        var before = GuiHandles();
+        for (var round = 0; round < 200; round++)
+            foreach (var (_, page) in form.AllPages) page.Render(_status);
+        Application.DoEvents();
+        var after = GuiHandles();
+        File.WriteAllText(Path.Combine(dir, "handles.txt"), $"{before} {after}");
         _icon.Visible = false;
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetGuiResources(IntPtr process, uint flags);
+
+    /// <summary>USER objects (window handles) held by this process.</summary>
+    private static uint GuiHandles() => GetGuiResources(Process.GetCurrentProcess().Handle, 1);
 
     public async Task ScanAsync(bool full)
     {

@@ -61,7 +61,7 @@ internal sealed class LicencePage : Page
             _ => ("Service not running", Theme.Red, "Restart your computer to see your licence details."),
         };
         _facts.SuspendLayout();
-        _facts.Controls.Clear();
+        ClearAndDispose(_facts);
         void Fact(string k, string v)
         {
             _facts.Controls.Add(new Label { Text = k, AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(0, 3, 0, 3) });
@@ -126,7 +126,7 @@ internal sealed class HelpPage : Page
         _site = s.Str("site_url") is { Length: > 0 } u ? u : null;
         _links.Visible = _site is not null;
         _facts.SuspendLayout();
-        _facts.Controls.Clear();
+        ClearAndDispose(_facts);
         void Fact(string k, string? v)
         {
             _facts.Controls.Add(new Label { Text = k, AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(0, 3, 0, 3) });

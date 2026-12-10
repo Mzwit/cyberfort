@@ -58,6 +58,10 @@ if (-not $p.WaitForExit(120000)) { $p.Kill(); Fail 'dashboard screenshot run did
 $n = (Get-ChildItem $shots -Filter *.png -ErrorAction SilentlyContinue).Count
 if ($n -lt 7) { Fail "expected 7 dashboard screenshots, got $n" }
 Write-Host "Saved $n dashboard screenshots to $shots"
+$h = (Get-Content (Join-Path $shots 'handles.txt')).Split(' ') | ForEach-Object { [int]$_ }
+Write-Host "Window handles before/after 200 re-renders of every page: $($h[0]) / $($h[1])"
+if ($h[1] - $h[0] -gt 50) { Fail "dashboard leaks window handles ($($h[0]) -> $($h[1]))" }
+Remove-Item (Join-Path $shots 'handles.txt')
 Run "/uninstall /quiet /norestart /log `"$env:TEMP\cf-setup-u.log`""
 if (Get-Service CyberfortSvc -ErrorAction SilentlyContinue) { Fail 'service still registered after uninstall' }
 if (Test-Path (Join-Path $dir 'CyberfortTray.exe')) { Fail 'files left after uninstall' }

@@ -182,6 +182,18 @@ internal abstract class Page : UserControl
     /// <summary>Called when the page is shown, to load data that isn't part of the status.</summary>
     public virtual Task OnShownAsync() => Task.CompletedTask;
 
+    /// <summary>
+    /// Removes and disposes child controls. Controls.Clear() alone keeps every removed control's window
+    /// handle alive; pages re-render every 1-2 seconds, so that leaked handles until Windows refused to
+    /// create more ("Error creating window handle").
+    /// </summary>
+    protected static void ClearAndDispose(Control parent)
+    {
+        var old = parent.Controls.Cast<Control>().ToArray();
+        parent.Controls.Clear();
+        foreach (var c in old) c.Dispose();
+    }
+
     protected static Label Lbl(string text, Font? font = null, Color? color = null, int maxWidth = 0) => new()
     {
         Text = text, AutoSize = true, Font = font ?? Theme.Body, ForeColor = color ?? Theme.Text,
