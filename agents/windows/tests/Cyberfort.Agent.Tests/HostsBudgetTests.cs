@@ -26,11 +26,11 @@ public class HostsBudgetTests
     [Fact]
     public void TrackersUseSpacePhishingLeaves()
     {
-        var (b, t) = HostsFile.Budget([], Names("t", 60_000));
+        var (b, t) = HostsFile.Budget([], Names("t", 70_000));
         Assert.Empty(b);
-        Assert.Equal(60_000, t.Length);
+        Assert.Equal(HostsFile.MaxEntries, t.Length);
         (b, t) = HostsFile.Budget(Names("p", 150_000), []);
-        Assert.Equal(150_000, b.Length);
+        Assert.Equal(HostsFile.MaxEntries, b.Length);
         Assert.Empty(t);
     }
 

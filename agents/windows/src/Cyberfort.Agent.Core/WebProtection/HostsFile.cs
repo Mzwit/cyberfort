@@ -91,12 +91,13 @@ public static class HostsFile
 
     /// <summary>
     /// Most host names CYBERFORT writes. Windows' DNS Client re-reads the whole hosts file on every change and slows
-    /// down with very large files; 150,000 lines is the size tested on real Windows (phishing list alone).
+    /// down, or stops resolving names for minutes, with very large files (on CI ~190,000 lines froze the
+    /// machine's networking), so the section is kept well below that.
     /// </summary>
-    public const int MaxEntries = 150_000;
+    public const int MaxEntries = 60_000;
 
     /// <summary>Of <see cref="MaxEntries"/>, how many may be tracker domains when both lists are on.</summary>
-    public const int MaxTrackerEntries = 40_000;
+    public const int MaxTrackerEntries = 15_000;
 
     /// <summary>
     /// Microsoft's own services. Tracker entries for them are dropped: Microsoft Defender reports a hosts file that
