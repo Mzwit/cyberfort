@@ -8,6 +8,39 @@ function Run($argList) {
   if ($p.ExitCode -notin 0, 3010) { Fail "setup $argList exited $($p.ExitCode)" }
 }
 $dir = Join-Path $env:ProgramFiles 'CYBERFORT\Agent'
+$shots = if ($env:SCREENSHOT_DIR) { $env:SCREENSHOT_DIR } else { Join-Path $env:TEMP 'cf-screens' }
+New-Item -ItemType Directory -Force $shots | Out-Null
+# Picture of the setup window as people see it (first page), then close it without installing.
+Add-Type -AssemblyName System.Drawing
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class CfWin {
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  public struct RECT { public int Left, Top, Right, Bottom; }
+}
+"@
+$ui = Start-Process $Setup -PassThru
+$hwnd = [IntPtr]::Zero
+for ($i = 0; $i -lt 40 -and $hwnd -eq [IntPtr]::Zero; $i++) {
+  Start-Sleep -Milliseconds 500
+  $w = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'CYBERFORT Antivirus Setup' } | Select-Object -First 1
+  if ($w) { $hwnd = $w.MainWindowHandle }
+}
+if ($hwnd -eq [IntPtr]::Zero) { Fail 'setup window did not open' }
+[CfWin]::SetForegroundWindow($hwnd) | Out-Null
+Start-Sleep 2
+$r = New-Object CfWin+RECT
+[CfWin]::GetWindowRect($hwnd, [ref]$r) | Out-Null
+$bmp = New-Object System.Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top)
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
+$bmp.Save((Join-Path $shots '00-setup.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+$g.Dispose(); $bmp.Dispose()
+Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'CYBERFORT Antivirus Setup' } | Stop-Process -Force
+$ui | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep 2
+Write-Host 'Saved setup window screenshot'
 Run "/quiet /norestart /log `"$env:TEMP\cf-setup.log`""
 foreach ($f in 'CyberfortAgent.exe', 'CyberfortTray.exe', 'cyberfort_scan_core.dll', 'consumer.json') {
   if (-not (Test-Path (Join-Path $dir $f))) { Fail "missing $f" }
@@ -15,6 +48,10 @@ foreach ($f in 'CyberfortAgent.exe', 'CyberfortTray.exe', 'cyberfort_scan_core.d
 $run = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run').CYBERFORT
 if ($run -notlike '*CyberfortTray.exe*') { Fail "tray app is not set to start at sign-in ($run)" }
 if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\CYBERFORT.lnk")) { Fail 'Start menu shortcut missing' }
+if (-not (Test-Path "$env:PUBLIC\Desktop\CYBERFORT.lnk")) { Fail 'desktop shortcut missing' }
+$arp = Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' |
+  ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -eq 'CYBERFORT Antivirus' }
+if (-not $arp) { Fail 'no "CYBERFORT Antivirus" entry in Installed apps' }
 Start-Sleep 15
 $svc = Get-Service CyberfortSvc -ErrorAction SilentlyContinue
 if (-not $svc -or $svc.Status -ne 'Running') { Fail "consumer install must start the service (status: $($svc.Status))" }
@@ -52,11 +89,10 @@ New-Item -ItemType Directory $scanDir | Out-Null
 $scan = Ask ('{"cmd":"scan","type":"custom","paths":[' + (ConvertTo-Json $scanDir) + ']}')
 Write-Host "custom scan: $($scan | ConvertTo-Json -Compress)"
 for ($i = 0; $i -lt 30 -and (Ask '{"cmd":"status"}').scan_running; $i++) { Start-Sleep 1 }
-$shots = if ($env:SCREENSHOT_DIR) { $env:SCREENSHOT_DIR } else { Join-Path $env:TEMP 'cf-screens' }
 $p = Start-Process (Join-Path $dir 'CyberfortTray.exe') -ArgumentList "--screenshots `"$shots`"" -PassThru
 if (-not $p.WaitForExit(120000)) { $p.Kill(); Fail 'dashboard screenshot run did not finish' }
 $n = (Get-ChildItem $shots -Filter *.png -ErrorAction SilentlyContinue).Count
-if ($n -lt 7) { Fail "expected 7 dashboard screenshots, got $n" }
+if ($n -lt 8) { Fail "expected 7 dashboard screenshots and the setup window, got $n" }
 Write-Host "Saved $n dashboard screenshots to $shots"
 $h = (Get-Content (Join-Path $shots 'handles.txt')).Split(' ') | ForEach-Object { [int]$_ }
 Write-Host "Window handles before/after 200 re-renders of every page: $($h[0]) / $($h[1])"
@@ -65,4 +101,5 @@ Remove-Item (Join-Path $shots 'handles.txt')
 Run "/uninstall /quiet /norestart /log `"$env:TEMP\cf-setup-u.log`""
 if (Get-Service CyberfortSvc -ErrorAction SilentlyContinue) { Fail 'service still registered after uninstall' }
 if (Test-Path (Join-Path $dir 'CyberfortTray.exe')) { Fail 'files left after uninstall' }
+if (Test-Path "$env:PUBLIC\Desktop\CYBERFORT.lnk") { Fail 'desktop shortcut left after uninstall' }
 Write-Host 'Uninstalled cleanly'

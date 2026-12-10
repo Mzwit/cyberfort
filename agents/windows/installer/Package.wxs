@@ -85,6 +85,14 @@
       </Component>
     </StandardDirectory>
 
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="4F1A6B3D-9E2C-4B7A-8D51-0C6E2F9A7B34">
+        <Shortcut Id="TrayDesktopShortcut" Name="CYBERFORT" Description="Protection status, scans and licence"
+                  Target="[INSTALLFOLDER]CyberfortTray.exe" Arguments="--show" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKLM" Key="SOFTWARE\CYBERFORT\Agent" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
     <Icon Id="ShieldIcon" SourceFile="..\src\Cyberfort.Tray\shield.ico" />
     <Property Id="ARPPRODUCTICON" Value="ShieldIcon" />
 
@@ -92,6 +100,7 @@
       <ComponentGroupRef Id="AgentFiles" />
       <ComponentRef Id="DataFolder" />
       <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
     </Feature>
   </Package>
 </Wix>

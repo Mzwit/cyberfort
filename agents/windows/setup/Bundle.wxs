@@ -1,10 +1,10 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
-  <Bundle Name="CYBERFORT" Manufacturer="CYBERFORT" Version="$(ProductVersion)"
+  <Bundle Name="CYBERFORT Antivirus" Manufacturer="CYBERFORT" Version="$(ProductVersion)"
           UpgradeCode="0E6B3C2A-7D41-4F8E-9B5A-1C2D3E4F5A6B" IconSourceFile="..\src\Cyberfort.Tray\shield.ico"
           HelpUrl="$(SiteUrl)/#faq" AboutUrl="$(SiteUrl)" Compressed="yes">
     <BootstrapperApplication>
       <bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense" LicenseUrl="$(SiteUrl)/terms"
-                                              LogoFile="logo.png" ShowVersion="yes" SuppressOptionsUI="yes" />
+                                              ThemeFile="theme.xml" LogoFile="logo.png" ShowVersion="yes" SuppressOptionsUI="yes" />
     </BootstrapperApplication>
 
     <!-- "Launch" on the success page opens the status window. -->
