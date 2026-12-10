@@ -7,6 +7,7 @@ namespace Cyberfort.Tray;
 internal sealed class TrayContext : ApplicationContext
 {
     private readonly NotifyIcon _icon;
+    private string? _lastIncident;
     private readonly ToolStripMenuItem _header = new() { Enabled = false };
     private readonly ToolStripMenuItem _quick, _full, _licence, _buy;
     private readonly System.Windows.Forms.Timer _timer = new();
@@ -113,6 +114,13 @@ internal sealed class TrayContext : ApplicationContext
                 $"{d.Str("threat_name")}\n{Path.GetFileName(d.Str("path"))}", ToolTipIcon.Warning);
         }
         if (count is not null) _lastDetections = count;
+
+        var incident = (s["ransomware"] as JsonObject)?["incident"] as JsonObject;
+        var incidentId = incident?.Str("id");
+        if (incidentId is not null && _lastIncident is not null && incidentId != _lastIncident)
+            _icon.ShowBalloonTip(15000, "Possible ransomware attack",
+                $"{incident!.Long("files")} files were changed in a way that looks like ransomware. Open CYBERFORT to restore them.", ToolTipIcon.Error);
+        _lastIncident = incidentId ?? "";
 
         var today = DateOnly.FromDateTime(DateTime.Now);
         if (_lastReminder == today || !s.Bool("ok")) return;

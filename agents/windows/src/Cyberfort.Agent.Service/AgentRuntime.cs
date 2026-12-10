@@ -11,7 +11,8 @@ using Microsoft.Extensions.Options;
 
 namespace Cyberfort.Agent.Service;
 
-public sealed record UserSettings(bool RealtimeEnabled, bool ScheduledScans, List<string> Exclusions, bool WebProtection = true);
+public sealed record UserSettings(bool RealtimeEnabled, bool ScheduledScans, List<string> Exclusions, bool WebProtection = true,
+    bool RansomwareProtection = true);
 
 public sealed record ScanProgress(ScanType Type, DateTimeOffset StartedAt, string Location, int Index, int Count);
 
@@ -49,6 +50,12 @@ public sealed class AgentRuntime : IDisposable
     public volatile bool VulnScanRunning;
 
     public int WebProtectionBlocked { get; set; }
+
+    /// <summary>Earlier versions of documents and pictures, for ransomware remediation.</summary>
+    public Cyberfort.Agent.Core.Ransomware.FileSafe FileSafe => _fileSafe ??= new(Path.Combine(Options.DataDirectory, "filesafe"));
+    private Cyberfort.Agent.Core.Ransomware.FileSafe? _fileSafe;
+    public bool RansomwareMonitorActive { get; set; }
+    public int RansomwareFolders { get; set; }
     public string? WebProtectionError { get; set; }
 
     public AgentRuntime(IOptions<AgentOptions> options, ILogger<ScanService> scanLog, ILogger<AgentRuntime> log)

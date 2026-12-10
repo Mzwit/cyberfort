@@ -37,6 +37,7 @@ builder.Services.AddHostedService<ScheduledScanWorker>();
 builder.Services.AddHostedService<RealtimeWorker>();
 builder.Services.AddHostedService<PipeServerWorker>();
 builder.Services.AddHostedService<WebProtectionWorker>();
+builder.Services.AddHostedService<RansomwareWorker>();
 using var host = builder.Build();
 
 if (args.Length == 0 || args[0].StartsWith('-'))

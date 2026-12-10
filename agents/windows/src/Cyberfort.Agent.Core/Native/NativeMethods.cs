@@ -20,6 +20,18 @@ internal static partial class NativeMethods
     internal static partial IntPtr cf_engine_blocked_domains(IntPtr engine);
 
     [LibraryImport(Lib)]
+    internal static partial IntPtr cf_ransom_new();
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial IntPtr cf_ransom_observe(IntPtr det, string eventJson);
+
+    [LibraryImport(Lib)]
+    internal static partial void cf_ransom_reset(IntPtr det, uint pid);
+
+    [LibraryImport(Lib)]
+    internal static partial void cf_ransom_free(IntPtr det);
+
+    [LibraryImport(Lib)]
     internal static partial IntPtr cf_last_error();
 
     [LibraryImport(Lib)]

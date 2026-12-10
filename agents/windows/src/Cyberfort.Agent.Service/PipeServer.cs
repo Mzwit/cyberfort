@@ -140,6 +140,16 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
                 return QuarantineRestore(req["id"]?.GetValue<string>());
             case "settings_set":
                 return SetSettings(req, admin);
+            case "filesafe_recent":
+                return FileSafeRecent();
+            case "filesafe_restore":
+                if (!admin) return Error(NeedsAdmin, needsAdmin: true);
+                return FileSafeRestore(req["id"]?.GetValue<long>());
+            case "ransom_restore":
+                if (!admin) return Error(NeedsAdmin, needsAdmin: true);
+                return RansomIncidentAction(req["id"]?.GetValue<string>(), restore: true);
+            case "ransom_dismiss":
+                return RansomIncidentAction(req["id"]?.GetValue<string>(), restore: false);
             case "vulnerabilities":
                 return Vulnerabilities();
             case "vuln_scan":
@@ -195,6 +205,71 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
                 ["verdict"] = d.Verdict, ["action"] = d.Action,
             });
         return new JsonObject { ["ok"] = true, ["scans"] = scans, ["detections"] = detections };
+    }
+
+    private JsonObject RansomStatus(UserSettings settings)
+    {
+        var st = rt.FileSafe.Stats();
+        var open = RansomwareWorker.Incidents(rt).LastOrDefault(x => x.State == "open");
+        return new JsonObject
+        {
+            ["enabled"] = settings.RansomwareProtection, ["active"] = rt.RansomwareMonitorActive, ["folders"] = rt.RansomwareFolders,
+            ["files"] = st.Files, ["versions"] = st.Versions, ["bytes"] = st.BytesStored, ["quota"] = st.QuotaBytes,
+            ["incident"] = open is null ? null : new JsonObject
+            {
+                ["id"] = open.Id, ["detected_at"] = open.DetectedAt, ["confidence"] = open.Confidence,
+                ["reasons"] = new JsonArray([.. open.Reasons.Select(r => (JsonNode?)JsonValue.Create(r))]),
+                ["files"] = open.Files.Count,
+            },
+        };
+    }
+
+    private JsonObject FileSafeRecent()
+    {
+        var items = new JsonArray();
+        foreach (var v in rt.FileSafe.Recent(300))
+            items.Add(new JsonObject { ["id"] = v.Id, ["path"] = v.Path, ["size"] = v.Size, ["saved_at"] = v.SavedAt });
+        return new JsonObject { ["ok"] = true, ["items"] = items };
+    }
+
+    private JsonObject FileSafeRestore(long? id)
+    {
+        if (id is null) return Error("No saved version selected.");
+        try
+        {
+            var path = rt.FileSafe.Restore(id.Value);
+            log.LogWarning("File safe: restored {Path} (version {Id})", path, id);
+            return Ok($"Restored {path}.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return Error($"Couldn't restore it: {e.Message}");
+        }
+    }
+
+    private JsonObject RansomIncidentAction(string? id, bool restore)
+    {
+        lock (RansomwareWorker.IncidentLock)
+        {
+            var list = RansomwareWorker.Incidents(rt);
+            var i = list.FindIndex(x => x.Id == id);
+            if (i < 0) return Error("That incident is no longer listed.");
+            var inc = list[i];
+            int restored = 0, failed = 0;
+            if (restore)
+                foreach (var v in rt.FileSafe.CleanVersionsBefore(inc.Since, inc.Files, inc.DetectedAt))
+                {
+                    try { rt.FileSafe.Restore(v.Id); restored++; }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { failed++; }
+                }
+            list[i] = inc with { State = restore ? "restored" : "dismissed" };
+            RansomwareWorker.SaveIncidents(rt, list);
+            rt.Store.Enqueue("events", AgentRuntime.EventJson(restore ? "ransomware.restored" : "ransomware.dismissed", "info",
+                restore ? $"Restored {restored} files after a ransomware alert ({failed} failed)" : "Ransomware alert dismissed by the user"));
+            return restore
+                ? Ok(failed == 0 ? $"Restored {restored} files to the versions saved before the attack." : $"Restored {restored} files; {failed} couldn't be restored.")
+                : Ok("Alert dismissed.");
+        }
     }
 
     /// <summary>Last vulnerability scan result as the server matched it (cached; works offline).</summary>
@@ -277,15 +352,16 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
         var realtime = req["realtime"]?.GetValue<bool>() ?? current.RealtimeEnabled;
         var scheduled = req["scheduled_scans"]?.GetValue<bool>() ?? current.ScheduledScans;
         var web = req["web_protection"]?.GetValue<bool>() ?? current.WebProtection;
+        var ransom = req["ransomware_protection"]?.GetValue<bool>() ?? current.RansomwareProtection;
         var exclusions = req["exclusions"] is JsonArray arr
             ? arr.Select(x => x?.GetValue<string>()?.Trim() ?? "")
                 .Where(x => x.Length is > 2 and < 1024 && Path.IsPathFullyQualified(x))
                 .Distinct(StringComparer.OrdinalIgnoreCase).Take(200).ToList()
             : current.Exclusions;
-        var lowers = (!realtime && current.RealtimeEnabled) || (!scheduled && current.ScheduledScans) || (!web && current.WebProtection)
+        var lowers = (!realtime && current.RealtimeEnabled) || (!scheduled && current.ScheduledScans) || (!web && current.WebProtection) || (!ransom && current.RansomwareProtection)
                      || exclusions.Any(x => !current.Exclusions.Contains(x, StringComparer.OrdinalIgnoreCase));
         if (lowers && !admin) return Error(NeedsAdmin, needsAdmin: true);
-        rt.SaveSettings(new UserSettings(realtime, scheduled, exclusions, web));
+        rt.SaveSettings(new UserSettings(realtime, scheduled, exclusions, web, ransom));
         log.LogInformation("Settings changed: realtime={Realtime} scheduled={Scheduled} exclusions={Count}", realtime, scheduled, exclusions.Count);
         return Ok("Settings saved.");
     }
@@ -378,6 +454,7 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
             {
                 ["realtime"] = settings.RealtimeEnabled, ["scheduled_scans"] = settings.ScheduledScans,
                 ["web_protection"] = settings.WebProtection,
+                ["ransomware_protection"] = settings.RansomwareProtection,
                 ["exclusions"] = new JsonArray([.. settings.Exclusions.Select(x => (JsonNode?)JsonValue.Create(x))]),
                 ["quick_scan_cron"] = rt.Options.QuickScanCron, ["full_scan_cron"] = rt.Options.FullScanCron,
             },
@@ -387,6 +464,7 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
                 ["blocked_sites"] = rt.WebProtectionBlocked, ["error"] = rt.WebProtectionError,
                 ["list_version"] = rt.ContentVersions.TryGetValue("reputation", out var wv) ? wv : null,
             },
+            ["ransomware"] = RansomStatus(settings),
             ["engine_version"] = ScanEngine.Version,
             ["last_sync_at"] = rt.LastSyncAt,
             ["last_sync_error"] = rt.LastSyncError,

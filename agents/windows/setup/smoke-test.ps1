@@ -100,6 +100,43 @@ if ($st.web_protection.active) {
   Write-Host "hosts file blocks $n sites"
 }
 Write-Host 'Consumer install OK: files, autostart, shortcut, service running, trial active'
+# Ransomware protection on real Windows: a harmless simulation on our own test files in Documents.
+if ($null -eq $st.ransomware -or $st.ransomware.enabled -ne $true) { Fail 'ransomware protection should be on by default' }
+$rdir = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ('cf-ransom-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory $rdir | Out-Null
+for ($i = 0; $i -lt 30 -and -not (Ask '{"cmd":"status"}').ransomware.active; $i++) { Start-Sleep 2 }
+if (-not (Ask '{"cmd":"status"}').ransomware.active) { Fail 'ransomware protection did not start' }
+$orig = @{}
+for ($i = 0; $i -lt 25; $i++) {
+  $f = Join-Path $rdir "note$i.txt"; $t = ("Shopping list $i, bread, milk, eggs. " * 100)
+  [IO.File]::WriteAllText($f, $t); $orig[$f] = $t
+}
+$saved = 0
+for ($i = 0; $i -lt 30; $i++) {
+  Start-Sleep 2
+  $saved = @((Ask '{"cmd":"filesafe_recent"}').items | Where-Object { $_.path -like "$rdir*" }).Count
+  if ($saved -ge 25) { break }
+}
+if ($saved -lt 25) { Fail "file safe kept $saved of 25 test documents" }
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+foreach ($f in $orig.Keys) {
+  $b = New-Object byte[] 16384; $rng.GetBytes($b); [IO.File]::WriteAllBytes($f, $b); Move-Item $f "$f.locked"
+}
+$inc = $null
+for ($i = 0; $i -lt 20 -and -not $inc; $i++) { Start-Sleep 1; $inc = (Ask '{"cmd":"status"}').ransomware.incident }
+if (-not $inc) { Fail 'simulated encrypt-and-rename attack was not detected' }
+Write-Host "ransomware alert: $($inc | ConvertTo-Json -Compress)"
+$r = Ask ('{"cmd":"ransom_restore","id":"' + $inc.id + '"}')
+Write-Host "restore: $($r.message)"
+if (-not $r.ok) { Fail "ransom_restore failed: $($r.message)" }
+foreach ($f in $orig.Keys) {
+  if (-not (Test-Path $f) -or [IO.File]::ReadAllText($f) -ne $orig[$f]) { Fail "$f was not restored to its saved content" }
+}
+if ((Ask '{"cmd":"status"}').ransomware.incident) { Fail 'incident still open after restore' }
+Remove-Item $rdir -Recurse -Force
+$acl = (Get-Acl "$env:ProgramData\CYBERFORT\filesafe").Access | Where-Object { $_.IdentityReference -match 'Users|Everyone|Authenticated' }
+if ($acl) { Fail "file safe is readable by ordinary users: $($acl.IdentityReference -join ', ')" }
+Write-Host 'Ransomware protection OK: 25 documents backed up, simulated attack detected, all restored'
 
 # Real data for the screenshots: scan an EICAR test file so Quarantine and History have an entry.
 $scanDir = Join-Path $env:TEMP ('cf-shot-' + [guid]::NewGuid())
@@ -111,7 +148,7 @@ for ($i = 0; $i -lt 30 -and (Ask '{"cmd":"status"}').scan_running; $i++) { Start
 $p = Start-Process (Join-Path $dir 'CyberfortTray.exe') -ArgumentList "--screenshots `"$shots`"" -PassThru
 if (-not $p.WaitForExit(120000)) { $p.Kill(); Fail 'dashboard screenshot run did not finish' }
 $n = (Get-ChildItem $shots -Filter *.png -ErrorAction SilentlyContinue).Count
-if ($n -lt 9) { Fail "expected 8 dashboard screenshots and the setup window, got $n" }
+if ($n -lt 10) { Fail "expected 9 dashboard screenshots and the setup window, got $n" }
 Write-Host "Saved $n dashboard screenshots to $shots"
 $h = (Get-Content (Join-Path $shots 'handles.txt')).Split(' ') | ForEach-Object { [int]$_ }
 Write-Host "Window handles before/after 200 re-renders of every page: $($h[0]) / $($h[1])"

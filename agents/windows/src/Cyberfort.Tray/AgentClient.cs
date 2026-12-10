@@ -44,6 +44,7 @@ internal static class AgentClient
     public static Task<JsonObject> ClearHistoryAsync() => SendAsync(new { cmd = "clear_history" });
     public static Task<JsonObject> VulnerabilitiesAsync() => SendAsync(new { cmd = "vulnerabilities" }, 15000);
     public static Task<JsonObject> VulnScanAsync() => SendAsync(new { cmd = "vuln_scan" });
+    public static Task<JsonObject> FileSafeRecentAsync() => SendAsync(new { cmd = "filesafe_recent" }, 15000);
     public static Task<JsonObject> QuarantineAsync() => SendAsync(new { cmd = "quarantine_list" }, 15000);
     public static Task<JsonObject> DeleteQuarantinedAsync(string id) => SendAsync(new { cmd = "quarantine_delete", id }, 15000);
 
@@ -75,7 +76,7 @@ internal static class AgentClient
     }
 
     /// <summary>Commands the elevated helper (--admin) is allowed to send.</summary>
-    public static readonly string[] AdminCommands = ["quarantine_restore", "settings_set"];
+    public static readonly string[] AdminCommands = ["quarantine_restore", "settings_set", "filesafe_restore", "ransom_restore"];
 
     /// <summary>Asks the already-running tray instance to show its window.</summary>
     public static void SignalOpen()

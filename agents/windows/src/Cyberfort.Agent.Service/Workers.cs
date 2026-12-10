@@ -345,3 +345,86 @@ public sealed class WebProtectionWorker(AgentRuntime rt, ILogger<WebProtectionWo
         log.LogInformation("Web protection {State}: {Count} sites blocked", wanted ? "on" : "off", rt.WebProtectionBlocked);
     }
 }
+
+
+/// <summary>A ransomware incident: when it started, why, and the files changed since then.</summary>
+public sealed record RansomIncident(string Id, DateTimeOffset DetectedAt, DateTimeOffset Since, double Confidence,
+    List<string> Reasons, List<string> Files, string State);
+
+/// <summary>
+/// Ransomware protection: keeps earlier versions of documents (file safe), watches the protected folders
+/// with the engine's behavioural detector, and records an incident the app can undo with one click.
+/// </summary>
+[SupportedOSPlatform("windows")]
+public sealed class RansomwareWorker(AgentRuntime rt, ILogger<RansomwareWorker> log) : BackgroundService
+{
+    public const string IncidentsKey = "ransom_incidents";
+
+    public static List<RansomIncident> Incidents(AgentRuntime rt)
+    {
+        var raw = rt.Store.GetSetting(IncidentsKey);
+        if (raw is null) return [];
+        try { return JsonSerializer.Deserialize<List<RansomIncident>>(raw, Json.Options) ?? []; }
+        catch (JsonException) { return []; }
+    }
+
+    public static void SaveIncidents(AgentRuntime rt, List<RansomIncident> list) =>
+        rt.Store.SetSetting(IncidentsKey, JsonSerializer.Serialize(list.TakeLast(20).ToList(), Json.Options));
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        var nextBaseline = DateTimeOffset.MinValue;
+        while (!ct.IsCancellationRequested)
+        {
+            if (!rt.IsProtected || !rt.Settings.RansomwareProtection)
+            {
+                rt.RansomwareMonitorActive = false;
+                await Task.Delay(TimeSpan.FromSeconds(10), ct);
+                continue;
+            }
+            var folders = Cyberfort.Agent.Core.Ransomware.FileSafe.DefaultFolders();
+            using var detector = new RansomwareDetector();
+            using var monitor = new Cyberfort.Agent.Core.Ransomware.RansomwareMonitor(rt.FileSafe, detector, folders, OnAlert, log);
+            rt.RansomwareMonitorActive = true;
+            rt.RansomwareFolders = monitor.WatchedFolders;
+            log.LogInformation("Ransomware protection active on {Count} folders", monitor.WatchedFolders);
+            try
+            {
+                while (!ct.IsCancellationRequested && rt.IsProtected && rt.Settings.RansomwareProtection)
+                {
+                    if (DateTimeOffset.UtcNow >= nextBaseline)
+                    {
+                        // Copy documents not yet in the file safe (first run, and daily for anything missed).
+                        var n = await Task.Run(() => rt.FileSafe.Baseline(folders, ct), ct);
+                        log.LogInformation("File safe: {Count} files copied", n);
+                        nextBaseline = DateTimeOffset.UtcNow.AddHours(24);
+                    }
+                    await Task.Delay(TimeSpan.FromSeconds(10), ct);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                log.LogWarning("File safe: {Message}", e.Message);
+                await Task.Delay(TimeSpan.FromMinutes(1), ct);
+            }
+            finally { rt.RansomwareMonitorActive = false; }
+        }
+    }
+
+    private void OnAlert(RansomwareAlert alert, DateTimeOffset since, IReadOnlyList<string> files)
+    {
+        var incident = new RansomIncident(Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow, since, alert.Confidence,
+            [.. alert.Reasons], [.. files.Take(5000)], "open");
+        lock (IncidentLock)
+        {
+            var list = Incidents(rt);
+            list.Add(incident);
+            SaveIncidents(rt, list);
+        }
+        rt.Store.RecordDetection(files.FirstOrDefault() ?? "(protected folders)", "Behaviour:Ransomware-like activity", "suspicious", "reported");
+        rt.Store.Enqueue("events", AgentRuntime.EventJson("ransomware.suspected", "critical",
+            $"Ransomware-like activity in protected folders: {string.Join("; ", alert.Reasons)} ({files.Count} files changed)"));
+    }
+
+    public static readonly System.Threading.Lock IncidentLock = new();
+}

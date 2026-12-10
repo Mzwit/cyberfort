@@ -302,3 +302,96 @@ pub unsafe extern "C" fn cf_vault_delete(
 pub extern "C" fn cf_engine_version() -> *const c_char {
     concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr() as *const c_char
 }
+
+// ---------- behavioural ransomware detector (fed by the Windows service) ----------
+
+/// Creates a ransomware detector with the default thresholds. Free with `cf_ransom_free`.
+#[unsafe(no_mangle)]
+pub extern "C" fn cf_ransom_new() -> *mut crate::ransomware::Detector {
+    Box::into_raw(Box::new(crate::ransomware::Detector::new(
+        crate::ransomware::Config::default(),
+    )))
+}
+
+/// # Safety
+/// `det` must come from `cf_ransom_new`; `event_json` must be a NUL-terminated JSON `FsEvent`.
+///
+/// Returns an `Alert` as JSON (free with `cf_string_free`) the first time the activity crosses the
+/// threshold, NULL otherwise (or on a malformed event; see `cf_last_error`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cf_ransom_observe(
+    det: *mut crate::ransomware::Detector,
+    event_json: *const c_char,
+) -> *mut c_char {
+    if det.is_null() {
+        set_error("NULL argument".into());
+        return std::ptr::null_mut();
+    }
+    let Some(text) = (unsafe { from_c(event_json) }) else {
+        set_error("event is not UTF-8".into());
+        return std::ptr::null_mut();
+    };
+    let ev: crate::ransomware::FsEvent = match serde_json::from_str(text) {
+        Ok(e) => e,
+        Err(e) => {
+            set_error(format!("event: {e}"));
+            return std::ptr::null_mut();
+        }
+    };
+    let d = unsafe { &mut *det };
+    match d.observe(ev) {
+        Some(a) => to_c(serde_json::to_string(&a).unwrap_or_default()),
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// # Safety
+/// `det` must come from `cf_ransom_new`. Forgets a process's window so it can alert again.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cf_ransom_reset(det: *mut crate::ransomware::Detector, pid: u32) {
+    if !det.is_null() {
+        unsafe { &mut *det }.reset(pid);
+    }
+}
+
+/// # Safety
+/// `det` must come from `cf_ransom_new` and not be used afterwards.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cf_ransom_free(det: *mut crate::ransomware::Detector) {
+    if !det.is_null() {
+        drop(unsafe { Box::from_raw(det) });
+    }
+}
+
+#[cfg(test)]
+mod ransom_ffi_tests {
+    use super::*;
+    use std::ffi::CString;
+
+    #[test]
+    fn observe_reports_mass_encryption_once() {
+        let d = cf_ransom_new();
+        let mut alert = None;
+        for i in 0..25u64 {
+            let path = format!("C:\\Users\\a\\Documents\\f{i}.docx");
+            let write = serde_json::json!({"ts_ms": 1_000 + i * 100, "pid": 0, "process": "unknown",
+                "path": path, "op": {"Write": {"entropy": 7.97, "existed": true}}});
+            let rename = serde_json::json!({"ts_ms": 1_050 + i * 100, "pid": 0, "process": "unknown",
+                "path": path, "op": {"Rename": {"to": format!("{path}.locked")}}});
+            for ev in [write, rename] {
+                let c = CString::new(ev.to_string()).unwrap();
+                let r = unsafe { cf_ransom_observe(d, c.as_ptr()) };
+                if !r.is_null() {
+                    assert!(alert.is_none(), "alerts only once");
+                    alert = Some(unsafe { CString::from_raw(r) }.into_string().unwrap());
+                }
+            }
+        }
+        let a: serde_json::Value = serde_json::from_str(alert.as_deref().unwrap()).unwrap();
+        assert!(a["files_affected"].as_u64().unwrap() >= 20);
+        let bad = CString::new("{not json").unwrap();
+        assert!(unsafe { cf_ransom_observe(d, bad.as_ptr()) }.is_null());
+        unsafe { cf_ransom_reset(d, 0) };
+        unsafe { cf_ransom_free(d) };
+    }
+}

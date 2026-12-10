@@ -11,6 +11,7 @@ internal sealed class SettingsPage : Page
     private readonly CheckBox _scheduled = Check("Scheduled scans");
     private readonly CheckBox _web = Check("Web protection");
     private readonly Label _webText = Lbl("", Theme.Small, Theme.Muted, 600);
+    private readonly CheckBox _ransom = Check("Ransomware protection");
     private readonly Label _scheduleText = Lbl("", Theme.Small, Theme.Muted, 600);
     private readonly ListBox _exclusions = new() { Height = 130, Width = 600, BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false, Margin = new Padding(0, 4, 0, 8) };
     private readonly CheckBox _notify = Check("Show notifications");
@@ -37,6 +38,8 @@ internal sealed class SettingsPage : Page
         protection.Body.Controls.Add(_web);
         protection.Body.Controls.Add(Lbl("Stops every browser and app from opening sites known to spread malware or steal passwords (phishing). The list updates daily.", Theme.Body, Theme.Muted, 600));
         protection.Body.Controls.Add(_webText);
+        protection.Body.Controls.Add(_ransom);
+        protection.Body.Controls.Add(Lbl("Keeps safe copies of documents and photos in your Documents, Desktop and Pictures folders and warns you if a program starts encrypting them, so you can restore them.", Theme.Body, Theme.Muted, 600));
 
         var exclusions = new Card();
         exclusions.Body.Controls.Add(Lbl("Exclusions", Theme.H2));
@@ -94,6 +97,7 @@ internal sealed class SettingsPage : Page
         _realtime.CheckedChanged += (_, _) => Changed();
         _scheduled.CheckedChanged += (_, _) => Changed();
         _web.CheckedChanged += (_, _) => Changed();
+        _ransom.CheckedChanged += (_, _) => Changed();
         Changed(reset: true);
     }
 
@@ -150,6 +154,7 @@ internal sealed class SettingsPage : Page
         _realtime.Checked = _server["realtime"]?.GetValue<bool>() ?? true;
         _scheduled.Checked = _server["scheduled_scans"]?.GetValue<bool>() ?? true;
         _web.Checked = _server["web_protection"]?.GetValue<bool>() ?? true;
+        _ransom.Checked = _server["ransomware_protection"]?.GetValue<bool>() ?? true;
         _scheduleText.Text = $"{Describe(_server.Str("quick_scan_cron"), "Quick scan")}. {Describe(_server.Str("full_scan_cron"), "Full scan")}. Missed scans run when your PC is next on.";
         var selected = _exclusions.SelectedItem;
         _exclusions.BeginUpdate();
@@ -183,6 +188,7 @@ internal sealed class SettingsPage : Page
             ["realtime"] = _realtime.Checked,
             ["scheduled_scans"] = _scheduled.Checked,
             ["web_protection"] = _web.Checked,
+            ["ransomware_protection"] = _ransom.Checked,
             ["exclusions"] = new JsonArray([.. _exclusions.Items.Cast<string>().Select(x => (JsonNode?)JsonValue.Create(x))]),
         };
         var r = await AgentClient.SendWithElevationAsync(req);
