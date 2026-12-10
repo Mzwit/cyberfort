@@ -162,10 +162,6 @@ def _scheduler(once: bool) -> int:
         time.sleep(60)
 
 
-if __name__ == "__main__":
-    sys.exit(main())
-
-
 def _ensure_consumer_org(db) -> dict:
     """Older owner bootstraps gave the organisation a random slug, so the consumer slug matched nothing and
     every self-enrolment answered 404. A single-organisation install adopts the consumer slug; otherwise a
@@ -186,3 +182,7 @@ def _ensure_consumer_org(db) -> dict:
                  target_id=slug, details={"action": action})
     db.commit()
     return {"ok": action, "slug": slug}
+
+
+if __name__ == "__main__":
+    sys.exit(main())

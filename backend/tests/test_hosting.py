@@ -87,3 +87,15 @@ def test_ensure_consumer_org_creates_or_finds_the_slug(db, monkeypatch, capsys):
     assert db.query(Organisation).filter(Organisation.slug == "consumer-test-slug").count() == 1
     assert cli.main(["ensure-consumer-org"]) == 0
     assert json.loads(capsys.readouterr().out)["ok"] == "exists"
+
+
+def test_cli_main_guard_is_last_statement():
+    """`python -m app.cli` runs main() at the guard; anything defined after it does not exist yet."""
+    import ast
+    import pathlib
+
+    from app import cli
+
+    tree = ast.parse(pathlib.Path(cli.__file__).read_text())
+    last = tree.body[-1]
+    assert isinstance(last, ast.If) and "__name__" in ast.unparse(last.test)
