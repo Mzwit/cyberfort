@@ -58,6 +58,10 @@ public sealed class AgentRuntime : IDisposable
     public int RansomwareFolders { get; set; }
     public string? WebProtectionError { get; set; }
 
+    /// <summary>Latest firewall and Wi-Fi snapshot (refreshed by NetworkWorker), sent as-is in the status.</summary>
+    public System.Text.Json.Nodes.JsonObject? Network { get; set; }
+    public AutoResetEvent NetworkChanged { get; } = new(true);
+
     public AgentRuntime(IOptions<AgentOptions> options, ILogger<ScanService> scanLog, ILogger<AgentRuntime> log)
     {
         Options = options.Value;

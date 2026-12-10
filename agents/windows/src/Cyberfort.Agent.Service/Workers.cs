@@ -428,3 +428,93 @@ public sealed class RansomwareWorker(AgentRuntime rt, ILogger<RansomwareWorker> 
 
     public static readonly System.Threading.Lock IncidentLock = new();
 }
+
+/// <summary>
+/// Firewall and Wi-Fi advisor: every minute, and whenever the network changes, reads the Windows
+/// Firewall profiles, the apps CYBERFORT blocks, the networks Windows is connected to and the security
+/// of the current Wi-Fi. Raises an event when the firewall is turned off or the PC joins an unsafe Wi-Fi.
+/// </summary>
+public sealed class NetworkWorker(AgentRuntime rt, ILogger<NetworkWorker> log) : BackgroundService
+{
+    private bool? _firewallWasOn;
+    private readonly HashSet<string> _warnedWifi = [];
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        void Changed(object? s, EventArgs e) => rt.NetworkChanged.Set();
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += Changed;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                try { Refresh(); }
+                catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UnauthorizedAccessException
+                                               or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidCastException)
+                {
+                    log.LogWarning("Firewall/Wi-Fi check failed: {Message}", e.Message);
+                    rt.Network = new System.Text.Json.Nodes.JsonObject { ["error"] = $"Couldn't read the firewall: {e.Message}", ["checked_at"] = DateTimeOffset.UtcNow };
+                }
+                // Network changes come in bursts; settle briefly before reading again.
+                await Task.Run(() => WaitHandle.WaitAny([rt.NetworkChanged, ct.WaitHandle], TimeSpan.FromMinutes(1)), ct);
+                await Task.Delay(TimeSpan.FromSeconds(2), ct);
+            }
+        }
+        finally
+        {
+            System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= Changed;
+        }
+    }
+
+    private void Refresh()
+    {
+        var profiles = Cyberfort.Agent.Core.Network.WindowsFirewall.Profiles();
+        var blocked = Cyberfort.Agent.Core.Network.WindowsFirewall.BlockedApps();
+        var networks = Cyberfort.Agent.Core.Network.WindowsFirewall.ConnectedNetworks();
+        var wifi = Cyberfort.Agent.Core.Network.WifiReader.Current();
+
+        var allOn = profiles.All(p => p.Enabled);
+        if (_firewallWasOn is not null && _firewallWasOn != allOn)
+            rt.Store.Enqueue("events", AgentRuntime.EventJson(allOn ? "firewall.on" : "firewall.off", allOn ? "info" : "high",
+                allOn ? "Windows Firewall is on for every network type" : "Windows Firewall was turned off for at least one network type"));
+        _firewallWasOn = allOn;
+
+        var wifiArr = new System.Text.Json.Nodes.JsonArray();
+        var connected = new HashSet<string>();
+        foreach (var w in wifi)
+        {
+            var a = Cyberfort.Agent.Core.Network.WifiAdvisor.Assess(w);
+            var category = networks.FirstOrDefault(n => string.Equals(n.Name, w.Profile, StringComparison.OrdinalIgnoreCase)
+                                                         || string.Equals(n.Name, w.Ssid, StringComparison.OrdinalIgnoreCase))?.Category;
+            var advice = a.Advice;
+            if (a.Rating == Cyberfort.Agent.Core.Network.WifiRating.Unsafe && category == "Private")
+                advice += " Windows treats this network as Private (trusted), so other devices on it can see your PC: change it to Public in Settings > Network & internet.";
+            wifiArr.Add(new System.Text.Json.Nodes.JsonObject
+            {
+                ["ssid"] = w.Ssid, ["security"] = a.Security, ["rating"] = a.Rating.ToString().ToLowerInvariant(),
+                ["advice"] = advice, ["signal"] = w.SignalQuality, ["category"] = category,
+            });
+            var key = $"{w.Ssid}|{w.AuthAlgorithm}";
+            connected.Add(key);
+            if (a.Rating is Cyberfort.Agent.Core.Network.WifiRating.Unsafe or Cyberfort.Agent.Core.Network.WifiRating.Weak && _warnedWifi.Add(key))
+                rt.Store.Enqueue("events", AgentRuntime.EventJson("wifi.insecure", a.Rating == Cyberfort.Agent.Core.Network.WifiRating.Unsafe ? "medium" : "low",
+                    $"Connected to {a.Rating.ToString().ToLowerInvariant()} Wi-Fi ({a.Security})"));
+        }
+        _warnedWifi.IntersectWith(connected); // warn again next time the PC joins it
+
+        rt.Network = new System.Text.Json.Nodes.JsonObject
+        {
+            ["checked_at"] = DateTimeOffset.UtcNow,
+            ["firewall_on"] = allOn,
+            ["profiles"] = new System.Text.Json.Nodes.JsonArray([.. profiles.Select(p => (System.Text.Json.Nodes.JsonNode?)new System.Text.Json.Nodes.JsonObject
+            {
+                ["name"] = p.Name, ["enabled"] = p.Enabled, ["current"] = p.Current,
+            })]),
+            ["blocked_apps"] = new System.Text.Json.Nodes.JsonArray([.. blocked.Select(b => (System.Text.Json.Nodes.JsonNode?)System.Text.Json.Nodes.JsonValue.Create(b))]),
+            ["networks"] = new System.Text.Json.Nodes.JsonArray([.. networks.Select(n => (System.Text.Json.Nodes.JsonNode?)new System.Text.Json.Nodes.JsonObject
+            {
+                ["name"] = n.Name, ["category"] = n.Category,
+            })]),
+            ["wifi"] = wifiArr,
+        };
+    }
+}

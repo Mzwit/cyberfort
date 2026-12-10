@@ -41,7 +41,7 @@ internal sealed class MainForm : Form
 
         Home = new HomePage(_tray, this);
         Scan = new ScanPage(_tray);
-        var nav = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Sidebar, Padding = new Padding(0, 8, 0, 0) };
+        var nav = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Sidebar, Padding = new Padding(0, 8, 0, 0), AutoScroll = true };
         var footer = new Panel { Dock = DockStyle.Bottom, Height = 76, BackColor = Theme.Sidebar, Padding = new Padding(18, 10, 18, 8) };
         footer.Controls.Add(_version);
         footer.Controls.Add(_pill);
@@ -50,6 +50,7 @@ internal sealed class MainForm : Form
         Add(nav, Theme.G.Scan, "Scan", Scan);
         Add(nav, Theme.G.Lock, "Quarantine", new QuarantinePage());
         Add(nav, Theme.G.Folder, "Ransomware", new RansomwarePage());
+        Add(nav, Theme.G.Globe, "Firewall & Wi-Fi", new NetworkPage());
         Add(nav, Theme.G.Warning, "Vulnerabilities", new VulnerabilitiesPage());
         Add(nav, Theme.G.History, "History", new HistoryPage());
         Add(nav, Theme.G.Settings, "Settings", new SettingsPage());

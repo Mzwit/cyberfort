@@ -140,6 +140,26 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
                 return QuarantineRestore(req["id"]?.GetValue<string>());
             case "settings_set":
                 return SetSettings(req, admin);
+            case "network_refresh":
+                rt.NetworkChanged.Set();
+                return Ok("Checking your firewall and Wi-Fi…");
+            case "firewall_on":
+                if (!admin) return Error(NeedsAdmin, needsAdmin: true);
+                return FirewallAction(() => Cyberfort.Agent.Core.Network.WindowsFirewall.TurnOn(), "Windows Firewall is on for every network type.", "firewall.enabled");
+            case "firewall_block":
+            {
+                if (!admin) return Error(NeedsAdmin, needsAdmin: true);
+                var path = req["path"]?.GetValue<string>();
+                if (!Cyberfort.Agent.Core.Network.FirewallRules.CanBlock(path, out var why)) return Error(why);
+                return FirewallAction(() => Cyberfort.Agent.Core.Network.WindowsFirewall.Block(path!), $"{Path.GetFileName(path)} can no longer use the network.", "firewall.app_blocked");
+            }
+            case "firewall_unblock":
+            {
+                if (!admin) return Error(NeedsAdmin, needsAdmin: true);
+                var path = req["path"]?.GetValue<string>();
+                if (string.IsNullOrEmpty(path)) return Error("No program selected.");
+                return FirewallAction(() => Cyberfort.Agent.Core.Network.WindowsFirewall.Unblock(path), $"{Path.GetFileName(path)} can use the network again.", "firewall.app_unblocked");
+            }
             case "filesafe_recent":
                 return FileSafeRecent();
             case "filesafe_restore":
@@ -222,6 +242,23 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
                 ["files"] = open.Files.Count,
             },
         };
+    }
+
+    private JsonObject FirewallAction(Action action, string done, string eventType)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or ArgumentException
+                                       or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        {
+            log.LogWarning("Firewall change failed: {Message}", e.Message);
+            return Error($"Windows Firewall refused the change: {e.Message}");
+        }
+        rt.Store.Enqueue("events", AgentRuntime.EventJson(eventType, "info", done));
+        rt.NetworkChanged.Set();
+        return Ok(done);
     }
 
     private JsonObject FileSafeRecent()
@@ -465,6 +502,7 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
                 ["list_version"] = rt.ContentVersions.TryGetValue("reputation", out var wv) ? wv : null,
             },
             ["ransomware"] = RansomStatus(settings),
+            ["network"] = rt.Network?.DeepClone(),
             ["engine_version"] = ScanEngine.Version,
             ["last_sync_at"] = rt.LastSyncAt,
             ["last_sync_error"] = rt.LastSyncError,

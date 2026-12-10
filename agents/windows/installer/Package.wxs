@@ -96,7 +96,11 @@
     <!-- Uninstall: take CYBERFORT's web-protection section out of the hosts file (the user's own lines stay). -->
     <CustomAction Id="RemoveWebProtection" FileRef="CyberfortAgentExe" ExeCommand="web-protection remove"
                   Execute="deferred" Impersonate="no" Return="ignore" />
+    <!-- Uninstall: remove the firewall block rules CYBERFORT added (its own "CYBERFORT" rule group only). -->
+    <CustomAction Id="RemoveFirewallRules" FileRef="CyberfortAgentExe" ExeCommand="firewall remove"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
     <InstallExecuteSequence>
+      <Custom Action="RemoveFirewallRules" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RemoveWebProtection" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
 

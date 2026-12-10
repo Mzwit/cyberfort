@@ -100,7 +100,7 @@ internal sealed class NavButton : Control
     {
         _glyph = glyph;
         Text = text;
-        Height = 44;
+        Height = 40;
         Dock = DockStyle.Top;
         Cursor = Cursors.Hand;
         DoubleBuffered = true;

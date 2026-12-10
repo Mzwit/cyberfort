@@ -15,7 +15,7 @@ using Cyberfort.Agent.Service;
 // Content root = install folder: a Windows service starts in System32, where appsettings.json is not found.
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 {
-    Args = args.Length > 0 && args[0] is "enroll" or "scan" or "quarantine" or "licence" or "web-protection" ? [] : args,
+    Args = args.Length > 0 && args[0] is "enroll" or "scan" or "quarantine" or "licence" or "web-protection" or "firewall" ? [] : args,
     ContentRootPath = AppContext.BaseDirectory,
 });
 // Consumer builds ship consumer.json (backend URL, content keys, ConsumerMode) next to appsettings.json.
@@ -38,12 +38,28 @@ builder.Services.AddHostedService<RealtimeWorker>();
 builder.Services.AddHostedService<PipeServerWorker>();
 builder.Services.AddHostedService<WebProtectionWorker>();
 builder.Services.AddHostedService<RansomwareWorker>();
+builder.Services.AddHostedService<NetworkWorker>();
 using var host = builder.Build();
 
 if (args.Length == 0 || args[0].StartsWith('-'))
 {
     await host.RunAsync();
     return 0;
+}
+
+// Uninstall / support: remove the firewall rules CYBERFORT added (block rules the user asked for).
+if (args is ["firewall", "remove"])
+{
+    try
+    {
+        Console.WriteLine($"Removed {Cyberfort.Agent.Core.Network.WindowsFirewall.RemoveAll()} CYBERFORT firewall rules.");
+        return 0;
+    }
+    catch (System.Runtime.InteropServices.COMException e)
+    {
+        Console.Error.WriteLine($"Couldn't remove CYBERFORT firewall rules: {e.Message}");
+        return 1;
+    }
 }
 
 // Uninstall / support: take the CYBERFORT section out of the hosts file (no runtime or keys needed).

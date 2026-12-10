@@ -8,6 +8,8 @@ internal sealed class TrayContext : ApplicationContext
 {
     private readonly NotifyIcon _icon;
     private string? _lastIncident;
+    private string? _lastWifi;
+    private bool? _lastFirewallOn;
     private readonly ToolStripMenuItem _header = new() { Enabled = false };
     private readonly ToolStripMenuItem _quick, _full, _licence, _buy;
     private readonly System.Windows.Forms.Timer _timer = new();
@@ -121,6 +123,17 @@ internal sealed class TrayContext : ApplicationContext
             _icon.ShowBalloonTip(15000, "Possible ransomware attack",
                 $"{incident!.Long("files")} files were changed in a way that looks like ransomware. Open CYBERFORT to restore them.", ToolTipIcon.Error);
         _lastIncident = incidentId ?? "";
+
+        var net = s["network"] as JsonObject;
+        var wifi = (net?["wifi"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault();
+        var wifiKey = wifi is null ? "" : $"{wifi.Str("ssid")}|{wifi.Str("rating")}";
+        if (wifi is not null && _lastWifi is not null && wifiKey != _lastWifi && wifi.Str("rating") == "unsafe")
+            _icon.ShowBalloonTip(10000, $"Unsafe Wi-Fi: {wifi.Str("ssid")}", wifi.Str("advice") ?? "", ToolTipIcon.Warning);
+        if (net is not null) _lastWifi = wifiKey;
+        var fwOn = net?["firewall_on"]?.GetValue<bool>();
+        if (fwOn == false && _lastFirewallOn == true)
+            _icon.ShowBalloonTip(10000, "Windows Firewall was turned off", "Open CYBERFORT > Firewall & Wi-Fi to turn it back on.", ToolTipIcon.Warning);
+        if (fwOn is not null) _lastFirewallOn = fwOn;
 
         var today = DateOnly.FromDateTime(DateTime.Now);
         if (_lastReminder == today || !s.Bool("ok")) return;

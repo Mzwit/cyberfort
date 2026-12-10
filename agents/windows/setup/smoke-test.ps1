@@ -137,6 +137,28 @@ Remove-Item $rdir -Recurse -Force
 $acl = (Get-Acl "$env:ProgramData\CYBERFORT\filesafe").Access | Where-Object { $_.IdentityReference -match 'Users|Everyone|Authenticated' }
 if ($acl) { Fail "file safe is readable by ordinary users: $($acl.IdentityReference -join ', ')" }
 Write-Host 'Ransomware protection OK: 25 documents backed up, simulated attack detected, all restored'
+# Firewall and Wi-Fi advisor: status is read from Windows Firewall; block and unblock a copy of a harmless program.
+for ($i = 0; $i -lt 30 -and -not (Ask '{"cmd":"status"}').network.checked_at; $i++) { Start-Sleep 2 }
+$net = (Ask '{"cmd":"status"}').network
+Write-Host "network: $($net | ConvertTo-Json -Compress -Depth 5)"
+if ($net.error) { Fail "firewall check failed: $($net.error)" }
+if (@($net.profiles).Count -ne 3) { Fail 'expected three firewall profiles' }
+$fwOn = -not (Get-NetFirewallProfile | Where-Object { -not $_.Enabled })
+if ([bool]$net.firewall_on -ne $fwOn) { Fail "firewall_on=$($net.firewall_on) but Windows reports $fwOn" }
+$fwExe = Join-Path $env:TEMP 'cf-fw-test.exe'
+Copy-Item "$env:SystemRoot\System32\whoami.exe" $fwExe -Force
+$b = Ask ('{"cmd":"firewall_block","path":' + (ConvertTo-Json $fwExe) + '}')
+if (-not $b.ok) { Fail "firewall_block failed: $($b.message)" }
+$rules = @(Get-NetFirewallRule -Group CYBERFORT -ErrorAction SilentlyContinue)
+if ($rules.Count -ne 2 -or @($rules | Where-Object { $_.Action -ne 'Block' }).Count) { Fail "expected 2 CYBERFORT block rules, got $($rules.Count)" }
+for ($i = 0; $i -lt 10 -and -not (@((Ask '{"cmd":"status"}').network.blocked_apps) -contains $fwExe); $i++) { Start-Sleep 1 }
+if (-not (@((Ask '{"cmd":"status"}').network.blocked_apps) -contains $fwExe)) { Fail 'blocked program not listed' }
+$crit = Ask '{"cmd":"firewall_block","path":"C:\\Windows\\System32\\svchost.exe"}'
+if ($crit.ok) { Fail 'svchost.exe must not be blockable' }
+$u = Ask ('{"cmd":"firewall_unblock","path":' + (ConvertTo-Json $fwExe) + '}')
+if (-not $u.ok -or @(Get-NetFirewallRule -Group CYBERFORT -ErrorAction SilentlyContinue).Count -ne 0) { Fail 'unblock left rules behind' }
+$b = Ask ('{"cmd":"firewall_block","path":' + (ConvertTo-Json $fwExe) + '}') # left in place to check uninstall removes it
+Write-Host 'Firewall & Wi-Fi OK: profiles read, program blocked and unblocked'
 
 # Real data for the screenshots: scan an EICAR test file so Quarantine and History have an entry.
 $scanDir = Join-Path $env:TEMP ('cf-shot-' + [guid]::NewGuid())
@@ -148,7 +170,7 @@ for ($i = 0; $i -lt 30 -and (Ask '{"cmd":"status"}').scan_running; $i++) { Start
 $p = Start-Process (Join-Path $dir 'CyberfortTray.exe') -ArgumentList "--screenshots `"$shots`"" -PassThru
 if (-not $p.WaitForExit(120000)) { $p.Kill(); Fail 'dashboard screenshot run did not finish' }
 $n = (Get-ChildItem $shots -Filter *.png -ErrorAction SilentlyContinue).Count
-if ($n -lt 10) { Fail "expected 9 dashboard screenshots and the setup window, got $n" }
+if ($n -lt 11) { Fail "expected 10 dashboard screenshots and the setup window, got $n" }
 Write-Host "Saved $n dashboard screenshots to $shots"
 $h = (Get-Content (Join-Path $shots 'handles.txt')).Split(' ') | ForEach-Object { [int]$_ }
 Write-Host "Window handles before/after 200 re-renders of every page: $($h[0]) / $($h[1])"
@@ -159,4 +181,5 @@ if (Get-Service CyberfortSvc -ErrorAction SilentlyContinue) { Fail 'service stil
 if (Test-Path (Join-Path $dir 'CyberfortTray.exe')) { Fail 'files left after uninstall' }
 if (Test-Path "$env:PUBLIC\Desktop\CYBERFORT.lnk") { Fail 'desktop shortcut left after uninstall' }
 if (Select-String -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Pattern 'CYBERFORT WEB PROTECTION' -Quiet) { Fail 'web protection entries left in the hosts file after uninstall' }
+if (@(Get-NetFirewallRule -Group CYBERFORT -ErrorAction SilentlyContinue).Count) { Fail 'CYBERFORT firewall rules left after uninstall' }
 Write-Host 'Uninstalled cleanly'
