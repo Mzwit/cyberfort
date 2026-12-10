@@ -5,13 +5,13 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.deps import DB, CurrentDevice, client_ip, rate_limit
-from app.intel import matcher
 from app.core.config import get_settings
 from app.core.security import create_access_token, hash_secret, new_secret, secrets_equal
+from app.intel import matcher
 from app.models import (
     DetectedThreat,
     Device,

@@ -14,6 +14,7 @@ pub mod heuristics;
 pub mod ml;
 pub mod quarantine;
 pub mod ransomware;
+pub mod reputation;
 pub mod scanner;
 pub mod sigdb;
 pub mod signed;

@@ -77,7 +77,7 @@ pub unsafe extern "C" fn cf_engine_new(config_json: *const c_char) -> *mut Engin
 ///
 /// # Safety
 /// `engine` must come from `cf_engine_new`; `data` must point to `len` readable bytes.
-/// `component` is "signatures" or "yara".
+/// `component` is "signatures", "yara", "ml_model" or "reputation".
 /// Returns the installed version (>0) or -1 on error.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn cf_engine_load_package(
@@ -97,6 +97,7 @@ pub unsafe extern "C" fn cf_engine_load_package(
             Some("signatures") => eng.load_signatures(bytes).map_err(|e| e.to_string()),
             Some("yara") => eng.load_yara(bytes).map_err(|e| e.to_string()),
             Some("ml_model") => eng.load_ml_model(bytes).map_err(|e| e.to_string()),
+            Some("reputation") => eng.load_reputation(bytes).map_err(|e| e.to_string()),
             _ => Err("unknown component".to_string()),
         }
     }));
@@ -110,6 +111,24 @@ pub unsafe extern "C" fn cf_engine_load_package(
             set_error("panic while loading package".into());
             -1
         }
+    }
+}
+
+/// # Safety
+/// `engine` must come from `cf_engine_new`.
+///
+/// Returns the verified web-protection domains, one per line (free with `cf_string_free`), or NULL
+/// when no `reputation` package is loaded.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cf_engine_blocked_domains(engine: *const Engine) -> *mut c_char {
+    if engine.is_null() {
+        set_error("NULL argument".into());
+        return std::ptr::null_mut();
+    }
+    let eng = unsafe { &*engine };
+    match eng.reputation() {
+        Some(r) => to_c(r.domains().join("\n")),
+        None => std::ptr::null_mut(),
     }
 }
 

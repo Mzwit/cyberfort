@@ -25,11 +25,11 @@ from app.models import (
 )
 from app.schemas.common import (
     ContentPackageOut,
-    DeviceVulnerabilitiesOut,
-    DeviceVulnerabilityItem,
     CveAffectedOut,
     CveDetailOut,
     CveOut,
+    DeviceVulnerabilitiesOut,
+    DeviceVulnerabilityItem,
     IntelSourceOut,
     VulnerabilityOut,
     VulnerabilityStatusUpdate,
@@ -190,7 +190,7 @@ def agent_vulnerabilities(device: CurrentDevice, db: DB):
     for a, c, sw in rows:
         groups.setdefault(a.installed_software_id, []).append((a, c, sw))
     items = []
-    for sw_id, members in groups.items():
+    for members in groups.values():
         sw = members[0][2]
         evidence = [m[0].match_evidence or {} for m in members]
         subject = sw.name if sw else (evidence[0].get("subject") or device.os_name or "Windows")

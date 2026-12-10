@@ -130,6 +130,7 @@ pub struct Engine {
     sigdb: Option<SignatureDb>,
     yara: Option<YaraEngine>,
     ml: Option<LoadedModel>,
+    reputation: Option<crate::reputation::DomainBlocklist>,
     cache: Mutex<HashMap<CacheKey, CacheEntry>>,
 }
 
@@ -141,6 +142,7 @@ impl Engine {
             sigdb: None,
             yara: None,
             ml: None,
+            reputation: None,
             cache: Mutex::new(HashMap::new()),
         }
     }
@@ -188,6 +190,21 @@ impl Engine {
             names: ml::features::feature_names(),
         });
         Ok(v.manifest.version)
+    }
+
+    /// Load (or replace) the web-protection domain list from a signed `reputation` package.
+    pub fn load_reputation(&mut self, package: &[u8]) -> Result<u64> {
+        let min = self.reputation.as_ref().map(|r| r.version()).unwrap_or(0);
+        let v = signed::verify(package, &self.trust, "reputation", min, Utc::now())?;
+        self.reputation = Some(crate::reputation::DomainBlocklist::from_content(
+            v.manifest.version,
+            &v.content,
+        )?);
+        Ok(v.manifest.version)
+    }
+
+    pub fn reputation(&self) -> Option<&crate::reputation::DomainBlocklist> {
+        self.reputation.as_ref()
     }
 
     pub fn ml_model_version(&self) -> Option<u64> {
