@@ -335,26 +335,31 @@ public sealed class WebProtectionWorker(AgentRuntime rt, ILogger<WebProtectionWo
 
     private void Apply()
     {
-        var wanted = rt.WebProtectionWanted;
-        var key = wanted ? $"on:{rt.ContentVersions.GetValueOrDefault("reputation")}" : "off";
+        var web = rt.WebProtectionWanted;
+        var trackers = rt.AntiTrackerWanted;
+        var key = $"{web}:{trackers}:{rt.ContentVersions.GetValueOrDefault("reputation")}";
         if (key == _applied) return;
         var path = Cyberfort.Agent.Core.WebProtection.HostsFile.DefaultPath;
         var existing = File.Exists(path) ? File.ReadAllText(path) : "";
+        var blocked = web ? rt.Engine.BlockedDomains() ?? [] : [];
+        var tracking = trackers ? rt.Engine.TrackerDomains() ?? [] : [];
         string next;
-        if (wanted && rt.Engine.BlockedDomains() is { } domains)
+        if (blocked.Count + tracking.Count > 0)
         {
             var never = rt.Backend is not null && Uri.TryCreate(rt.Options.BackendUrl, UriKind.Absolute, out var u) ? new[] { u.Host } : [];
-            next = Cyberfort.Agent.Core.WebProtection.HostsFile.Apply(existing, domains, never);
+            next = Cyberfort.Agent.Core.WebProtection.HostsFile.Apply(existing, [.. blocked, .. tracking], never);
         }
         else
         {
             next = Cyberfort.Agent.Core.WebProtection.HostsFile.Remove(existing);
         }
         if (next != existing) Cyberfort.Agent.Core.WebProtection.HostsFile.Write(path, next);
-        rt.WebProtectionBlocked = Cyberfort.Agent.Core.WebProtection.HostsFile.CountBlocked(next);
+        var total = Cyberfort.Agent.Core.WebProtection.HostsFile.CountBlocked(next);
+        rt.TrackersBlocked = tracking.Count;
+        rt.WebProtectionBlocked = Math.Max(0, total - tracking.Count);
         rt.WebProtectionError = null;
         _applied = key;
-        log.LogInformation("Web protection {State}: {Count} sites blocked", wanted ? "on" : "off", rt.WebProtectionBlocked);
+        log.LogInformation("Web protection {Web}, anti-tracker {Trackers}: {Count} host names blocked", web ? "on" : "off", trackers ? "on" : "off", total);
     }
 }
 

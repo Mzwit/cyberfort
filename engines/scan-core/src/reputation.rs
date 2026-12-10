@@ -1,7 +1,11 @@
 //! Web protection: a signed list of domains known to serve malware or phishing.
 //!
 //! Content of a `reputation` package (JSON):
-//! `{"format": 1, "sources": [{"name": "...", "url": "...", "licence": "..."}], "domains": ["evil.example", ...]}`
+//! `{"format": 1, "sources": [{"name": "...", "url": "...", "licence": "..."}], "domains": ["evil.example", ...],
+//!   "trackers": ["tracker.example", ...]}`
+//!
+//! `trackers` (optional) are tracking/analytics servers for the anti-tracker; agents that predate it
+//! ignore the field.
 //!
 //! The list is only accepted from a signed envelope. Every entry is re-validated here, so a feed
 //! problem cannot turn into an injection into the Windows hosts file (no spaces, comments, IP
@@ -16,6 +20,9 @@ use crate::error::{Error, Result};
 /// Upper bound on entries: the Windows DNS client reads the whole hosts file, and very large files
 /// slow name resolution for every program.
 pub const MAX_DOMAINS: usize = 150_000;
+
+/// Upper bound on tracker entries (tracker lists are a few thousand host names).
+pub const MAX_TRACKERS: usize = 60_000;
 
 /// Domains (and their subdomains) that are never blocked: operating-system, update and certificate
 /// services whose loss would break Windows, updates or HTTPS for everything.
@@ -113,6 +120,8 @@ const SHARED_EXACT: &[&str] = &[
 struct Content {
     format: u32,
     domains: Vec<String>,
+    #[serde(default)]
+    trackers: Vec<String>,
 }
 
 /// A validated, de-duplicated, sorted domain blocklist.
@@ -120,6 +129,7 @@ struct Content {
 pub struct DomainBlocklist {
     version: u64,
     domains: Vec<String>,
+    trackers: Vec<String>,
 }
 
 impl DomainBlocklist {
@@ -140,11 +150,23 @@ impl DomainBlocklist {
                 c.domains.len()
             )));
         }
+        if c.trackers.len() > MAX_TRACKERS {
+            return Err(Error::Invalid(format!(
+                "reputation: {} trackers exceeds the limit of {MAX_TRACKERS}",
+                c.trackers.len()
+            )));
+        }
         let set: BTreeSet<String> = c
             .domains
             .iter()
             .filter_map(|d| normalise(d))
             .filter(|d| !is_protected(d))
+            .collect();
+        let trackers: BTreeSet<String> = c
+            .trackers
+            .iter()
+            .filter_map(|d| normalise(d))
+            .filter(|d| !is_protected(d) && !set.contains(d))
             .collect();
         if set.is_empty() {
             return Err(Error::Invalid(
@@ -154,6 +176,7 @@ impl DomainBlocklist {
         Ok(Self {
             version,
             domains: set.into_iter().collect(),
+            trackers: trackers.into_iter().collect(),
         })
     }
 
@@ -163,6 +186,11 @@ impl DomainBlocklist {
 
     pub fn domains(&self) -> &[String] {
         &self.domains
+    }
+
+    /// Tracking servers for the anti-tracker (empty for packages without a `trackers` list).
+    pub fn trackers(&self) -> &[String] {
+        &self.trackers
     }
 
     /// True when `host` or one of its parent domains is listed.
@@ -299,5 +327,19 @@ mod tests {
         let too_many: Vec<String> = (0..=MAX_DOMAINS).map(|i| format!("d{i}.com")).collect();
         let refs: Vec<&str> = too_many.iter().map(String::as_str).collect();
         assert!(list(&refs).is_err());
+    }
+
+    #[test]
+    fn trackers_are_optional_validated_and_separate() {
+        let old =
+            DomainBlocklist::from_content(1, r#"{"format":1,"domains":["evil.example"]}"#).unwrap();
+        assert!(old.trackers().is_empty());
+        let l = DomainBlocklist::from_content(
+            2,
+            r#"{"format":1,"domains":["evil.example"],"trackers":["metrics.tracker.example","evil.example","bad host","update.microsoft.com","1.2.3.4"]}"#,
+        )
+        .unwrap();
+        assert_eq!(l.trackers(), ["metrics.tracker.example"]);
+        assert_eq!(l.domains(), ["evil.example"]);
     }
 }

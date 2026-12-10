@@ -40,13 +40,18 @@ public sealed class ScanEngine : IDisposable
     }
 
     /// <summary>Verified web-protection domains from the loaded "reputation" package, or null if none is loaded.</summary>
-    public IReadOnlyList<string>? BlockedDomains()
+    public IReadOnlyList<string>? BlockedDomains() => DomainList(NativeMethods.cf_engine_blocked_domains);
+
+    /// <summary>Tracking servers from the verified reputation package (empty if it has none; null if none loaded).</summary>
+    public IReadOnlyList<string>? TrackerDomains() => DomainList(NativeMethods.cf_engine_tracker_domains);
+
+    private string[]? DomainList(Func<IntPtr, IntPtr> get)
     {
         _lock.EnterReadLock();
         try
         {
             ObjectDisposedException.ThrowIf(_handle == IntPtr.Zero, this);
-            var p = NativeMethods.cf_engine_blocked_domains(_handle);
+            var p = get(_handle);
             if (p == IntPtr.Zero) return null;
             try
             {

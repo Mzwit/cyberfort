@@ -211,6 +211,12 @@ $null = Ask '{"cmd":"profile_busy","busy":true,"reason":"game"}'
 if ((Ask '{"cmd":"status"}').profile -ne 'game') { Fail 'game profile not reported' }
 $null = Ask '{"cmd":"profile_busy","busy":false}'
 Write-Host 'Optimizer, profiles and rescue OK'
+# Safe banking: the separate desktop can be created and run a program (the browser itself isn't opened in CI).
+$sb = Start-Process (Join-Path $dir 'CyberfortTray.exe') -ArgumentList '--safe-browser-selftest' -PassThru -Wait
+if ($sb.ExitCode -ne 0) { Fail "Safe Browser desktop self-test failed (exit $($sb.ExitCode))" }
+$at = (Ask '{"cmd":"status"}').anti_tracker
+if ($null -eq $at -or $at.enabled -ne $true) { Fail 'anti-tracker should be on by default' }
+Write-Host "Safe banking OK; anti-tracker: $($at | ConvertTo-Json -Compress)"
 
 # Real data for the screenshots: scan an EICAR test file so Quarantine and History have an entry.
 $scanDir = Join-Path $env:TEMP ('cf-shot-' + [guid]::NewGuid())
@@ -222,7 +228,7 @@ for ($i = 0; $i -lt 30 -and (Ask '{"cmd":"status"}').scan_running; $i++) { Start
 $p = Start-Process (Join-Path $dir 'CyberfortTray.exe') -ArgumentList "--screenshots `"$shots`"" -PassThru
 if (-not $p.WaitForExit(120000)) { $p.Kill(); Fail 'dashboard screenshot run did not finish' }
 $n = (Get-ChildItem $shots -Filter *.png -ErrorAction SilentlyContinue).Count
-if ($n -lt 14) { Fail "expected 13 dashboard screenshots and the setup window, got $n" }
+if ($n -lt 15) { Fail "expected 14 dashboard screenshots and the setup window, got $n" }
 Write-Host "Saved $n dashboard screenshots to $shots"
 $h = (Get-Content (Join-Path $shots 'handles.txt')).Split(' ') | ForEach-Object { [int]$_ }
 Write-Host "Window handles before/after 200 re-renders of every page: $($h[0]) / $($h[1])"

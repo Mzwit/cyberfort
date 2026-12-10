@@ -133,6 +133,24 @@ pub unsafe extern "C" fn cf_engine_blocked_domains(engine: *const Engine) -> *mu
 }
 
 /// # Safety
+/// `engine` must come from `cf_engine_new`.
+///
+/// Returns the verified anti-tracker domains, one per line (free with `cf_string_free`): empty when
+/// the loaded package has no tracker list, NULL when no `reputation` package is loaded.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cf_engine_tracker_domains(engine: *const Engine) -> *mut c_char {
+    if engine.is_null() {
+        set_error("NULL argument".into());
+        return std::ptr::null_mut();
+    }
+    let eng = unsafe { &*engine };
+    match eng.reputation() {
+        Some(r) => to_c(r.trackers().join("\n")),
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// # Safety
 /// `engine` must come from `cf_engine_new`; `path` must be a valid NUL-terminated string.
 ///
 /// Scans a file or directory; returns a JSON `ScanReport`, or NULL on error.

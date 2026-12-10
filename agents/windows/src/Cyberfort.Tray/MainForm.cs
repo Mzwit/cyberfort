@@ -51,6 +51,7 @@ internal sealed class MainForm : Form
         Add(nav, Theme.G.Lock, "Quarantine", new QuarantinePage());
         Add(nav, Theme.G.Bug, "Threat defence", new BehaviourPage());
         Add(nav, Theme.G.Folder, "Ransomware", new RansomwarePage());
+        Add(nav, Theme.G.Key, "Safe banking", new SafeBankingPage());
         Add(nav, Theme.G.Globe, "Firewall & Wi-Fi", new NetworkPage());
         Add(nav, Theme.G.Camera, "Webcam & mic", new PrivacyPage());
         Add(nav, Theme.G.Sync, "Optimizer", new OptimizerPage());

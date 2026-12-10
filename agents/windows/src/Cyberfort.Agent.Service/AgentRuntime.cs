@@ -12,7 +12,8 @@ using Microsoft.Extensions.Options;
 namespace Cyberfort.Agent.Service;
 
 public sealed record UserSettings(bool RealtimeEnabled, bool ScheduledScans, List<string> Exclusions, bool WebProtection = true,
-    bool RansomwareProtection = true, bool BehaviourMonitoring = true, bool QuietWhenBusy = true, bool PostponeOnBattery = true);
+    bool RansomwareProtection = true, bool BehaviourMonitoring = true, bool QuietWhenBusy = true, bool PostponeOnBattery = true,
+    bool AntiTracker = true);
 
 public sealed record ScanProgress(ScanType Type, DateTimeOffset StartedAt, string Location, int Index, int Count);
 
@@ -185,6 +186,11 @@ public sealed class AgentRuntime : IDisposable
 
     /// <summary>Web protection should be blocking sites: licensed, switched on and a verified list is loaded.</summary>
     public bool WebProtectionWanted => IsProtected && Settings.WebProtection && ContentVersions.ContainsKey("reputation");
+
+    /// <summary>Anti-tracker should be blocking tracking servers (same signed list, separate switch).</summary>
+    public bool AntiTrackerWanted => IsProtected && Settings.AntiTracker && ContentVersions.ContainsKey("reputation");
+
+    public int TrackersBlocked { get; set; }
 
     /// <summary>Real-time protection is running: allowed by policy, licensed, and not turned off by an administrator.</summary>
     public bool RealtimeActive => Options.RealtimeMonitoring && IsProtected && Settings.RealtimeEnabled;

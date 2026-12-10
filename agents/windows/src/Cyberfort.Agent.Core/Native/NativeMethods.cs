@@ -20,6 +20,9 @@ internal static partial class NativeMethods
     internal static partial IntPtr cf_engine_blocked_domains(IntPtr engine);
 
     [LibraryImport(Lib)]
+    internal static partial IntPtr cf_engine_tracker_domains(IntPtr engine);
+
+    [LibraryImport(Lib)]
     internal static partial IntPtr cf_ransom_new();
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]

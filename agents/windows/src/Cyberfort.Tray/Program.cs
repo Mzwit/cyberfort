@@ -11,6 +11,8 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         // Elevated helper: started by the app (with a UAC prompt) to make one admin-only change, then exits.
         if (args is ["--admin", var payload]) return RunAdmin(payload);
+        // CI: check the Safe Browser's separate desktop works on this Windows (exit code 0 = OK).
+        if (args is ["--safe-browser-selftest"]) return SafeBrowser.SelfTest();
         // Documentation/CI: open the window against the running service, save each page as PNG, exit.
         if (args is ["--screenshots", var outDir])
         {

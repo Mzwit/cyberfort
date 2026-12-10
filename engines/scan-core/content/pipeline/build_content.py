@@ -114,6 +114,10 @@ WEB_SOURCES = [
     {"name": "Phishing.Database (active phishing domains)", "licence": "MIT",
      "url": "https://phish.co.za/latest/phishing-domains-ACTIVE.txt", "kind": "domains"},
 ]
+TRACKER_SOURCES = [
+    {"name": "EasyPrivacy (tracking servers)", "licence": "GPL-3.0-or-later OR CC-BY-SA-3.0+ (https://easylist.to)",
+     "url": "https://easylist.to/easylist/easyprivacy.txt", "kind": "abp"},
+]
 URLHAUS = {"name": "URLhaus (malware hosts)", "licence": "abuse.ch terms (commercial use needs Spamhaus subscription)",
            "url": "https://urlhaus.abuse.ch/downloads/hostfile/", "kind": "hosts"}
 _DOMAIN = __import__("re").compile(r"^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
@@ -126,8 +130,21 @@ def _fetch_text(url: str) -> str:
 
 
 def parse_domain_lines(text: str, kind: str) -> list[str]:
-    """Plain domain lists ('example.com') and hosts files ('127.0.0.1 example.com'); comments skipped."""
+    """Plain domain lists ('example.com') and hosts files ('127.0.0.1 example.com'); comments skipped.
+
+    kind "abp" (Adblock Plus filter lists): only whole-host rules with no options or paths
+    ('||tracker.example^'), the only kind that can be enforced by blocking a host name without
+    breaking first-party sites ('$third-party' rules and URL patterns are skipped).
+    """
     out = []
+    if kind == "abp":
+        for line in text.splitlines():
+            line = line.strip().lower()
+            if line.startswith("||") and line.endswith("^") and "$" not in line and "/" not in line and "*" not in line:
+                d = line[2:-1]
+                if _DOMAIN.match(d):
+                    out.append(d)
+        return out
     for line in text.splitlines():
         line = line.split("#", 1)[0].strip().lower()
         if not line:
@@ -158,9 +175,22 @@ def build_web(out: Path, cap: int) -> int:
     if not seen:
         print("web: no source produced domains; nothing to publish", file=sys.stderr)
         return 1
+    trackers: dict[str, None] = {}
+    for src in TRACKER_SOURCES:
+        try:
+            domains = parse_domain_lines(_fetch_text(src["url"]), src["kind"])
+        except OSError as e:
+            print(f"web: {src['name']} unavailable ({e}); trackers skipped", file=sys.stderr)
+            continue
+        before = len(trackers)
+        for d in domains[:60_000]:
+            if d not in seen:
+                trackers.setdefault(d, None)
+        used.append({k: src[k] for k in ("name", "url", "licence")} | {"trackers": len(trackers) - before})
     out.write_text(json.dumps({"format": 1, "built_at": datetime.now(UTC).isoformat(), "sources": used,
-                               "domains": sorted(seen)}, separators=(",", ":")))
-    print(f"web: {len(seen)} domains from {len(used)} source(s)" + (" (capped)" if len(seen) >= cap else ""))
+                               "domains": sorted(seen), "trackers": sorted(trackers)[:60_000]}, separators=(",", ":")))
+    print(f"web: {len(seen)} domains, {len(trackers)} trackers from {len(used)} source(s)"
+          + (" (capped)" if len(seen) >= cap else ""))
     return 0
 
 

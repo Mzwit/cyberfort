@@ -493,6 +493,7 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
         var behaviour = req["behaviour_monitoring"]?.GetValue<bool>() ?? current.BehaviourMonitoring;
         var quiet = req["quiet_when_busy"]?.GetValue<bool>() ?? current.QuietWhenBusy;
         var battery = req["postpone_on_battery"]?.GetValue<bool>() ?? current.PostponeOnBattery;
+        var antiTracker = req["anti_tracker"]?.GetValue<bool>() ?? current.AntiTracker;
         var exclusions = req["exclusions"] is JsonArray arr
             ? arr.Select(x => x?.GetValue<string>()?.Trim() ?? "")
                 .Where(x => x.Length is > 2 and < 1024 && Path.IsPathFullyQualified(x))
@@ -501,7 +502,7 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
         var lowers = (!realtime && current.RealtimeEnabled) || (!scheduled && current.ScheduledScans) || (!web && current.WebProtection) || (!ransom && current.RansomwareProtection) || (!behaviour && current.BehaviourMonitoring)
                      || exclusions.Any(x => !current.Exclusions.Contains(x, StringComparer.OrdinalIgnoreCase));
         if (lowers && !admin) return Error(NeedsAdmin, needsAdmin: true);
-        rt.SaveSettings(new UserSettings(realtime, scheduled, exclusions, web, ransom, behaviour, quiet, battery));
+        rt.SaveSettings(new UserSettings(realtime, scheduled, exclusions, web, ransom, behaviour, quiet, battery, antiTracker));
         log.LogInformation("Settings changed: realtime={Realtime} scheduled={Scheduled} exclusions={Count}", realtime, scheduled, exclusions.Count);
         return Ok("Settings saved.");
     }
@@ -598,6 +599,7 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
                 ["behaviour_monitoring"] = settings.BehaviourMonitoring,
                 ["quiet_when_busy"] = settings.QuietWhenBusy,
                 ["postpone_on_battery"] = settings.PostponeOnBattery,
+                ["anti_tracker"] = settings.AntiTracker,
                 ["exclusions"] = new JsonArray([.. settings.Exclusions.Select(x => (JsonNode?)JsonValue.Create(x))]),
                 ["quick_scan_cron"] = rt.Options.QuickScanCron, ["full_scan_cron"] = rt.Options.FullScanCron,
             },
@@ -606,6 +608,10 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
                 ["enabled"] = settings.WebProtection, ["active"] = rt.WebProtectionWanted && rt.WebProtectionError is null,
                 ["blocked_sites"] = rt.WebProtectionBlocked, ["error"] = rt.WebProtectionError,
                 ["list_version"] = rt.ContentVersions.TryGetValue("reputation", out var wv) ? wv : null,
+            },
+            ["anti_tracker"] = new JsonObject
+            {
+                ["enabled"] = settings.AntiTracker, ["active"] = rt.AntiTrackerWanted && rt.WebProtectionError is null, ["blocked"] = rt.TrackersBlocked,
             },
             ["ransomware"] = RansomStatus(settings),
             ["network"] = rt.Network?.DeepClone(),
