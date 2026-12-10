@@ -9,6 +9,8 @@ internal sealed class SettingsPage : Page
 {
     private readonly CheckBox _realtime = Check("Real-time protection");
     private readonly CheckBox _scheduled = Check("Scheduled scans");
+    private readonly CheckBox _web = Check("Web protection");
+    private readonly Label _webText = Lbl("", Theme.Small, Theme.Muted, 600);
     private readonly Label _scheduleText = Lbl("", Theme.Small, Theme.Muted, 600);
     private readonly ListBox _exclusions = new() { Height = 130, Width = 600, BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false, Margin = new Padding(0, 4, 0, 8) };
     private readonly CheckBox _notify = Check("Show notifications");
@@ -32,6 +34,9 @@ internal sealed class SettingsPage : Page
         protection.Body.Controls.Add(Lbl("Checks new and changed files as soon as they appear, plus USB drives when you plug them in. Keep this on.", Theme.Body, Theme.Muted, 600));
         protection.Body.Controls.Add(_scheduled);
         protection.Body.Controls.Add(_scheduleText);
+        protection.Body.Controls.Add(_web);
+        protection.Body.Controls.Add(Lbl("Stops every browser and app from opening sites known to spread malware or steal passwords (phishing). The list updates daily.", Theme.Body, Theme.Muted, 600));
+        protection.Body.Controls.Add(_webText);
 
         var exclusions = new Card();
         exclusions.Body.Controls.Add(Lbl("Exclusions", Theme.H2));
@@ -88,6 +93,7 @@ internal sealed class SettingsPage : Page
         FitWidth(stack);
         _realtime.CheckedChanged += (_, _) => Changed();
         _scheduled.CheckedChanged += (_, _) => Changed();
+        _web.CheckedChanged += (_, _) => Changed();
         Changed(reset: true);
     }
 
@@ -117,6 +123,15 @@ internal sealed class SettingsPage : Page
     {
         _server = s["settings"] as JsonObject;
         if (!_dirty) LoadSettings();
+        if (s["web_protection"] is JsonObject w)
+        {
+            var n = w.Long("blocked_sites") ?? 0;
+            _webText.Text = w.Str("error") ?? (!w.Bool("enabled") ? "Off. Dangerous sites are not blocked."
+                : w["list_version"] is null ? "Waiting for the first list of dangerous sites from the CYBERFORT server."
+                : w.Bool("active") ? $"On: {Theme.Number(n)} dangerous sites blocked."
+                : "Paused: your trial or licence has ended.");
+            _webText.ForeColor = w.Str("error") is not null ? Theme.Red : w.Bool("active") ? Theme.Green : Theme.Muted;
+        }
         var err = s.Str("last_sync_error");
         var content = s["content"] as JsonObject;
         var rules = content is null ? "" : string.Join(", ", content.Select(kv =>
@@ -134,6 +149,7 @@ internal sealed class SettingsPage : Page
         _loading = true;
         _realtime.Checked = _server["realtime"]?.GetValue<bool>() ?? true;
         _scheduled.Checked = _server["scheduled_scans"]?.GetValue<bool>() ?? true;
+        _web.Checked = _server["web_protection"]?.GetValue<bool>() ?? true;
         _scheduleText.Text = $"{Describe(_server.Str("quick_scan_cron"), "Quick scan")}. {Describe(_server.Str("full_scan_cron"), "Full scan")}. Missed scans run when your PC is next on.";
         var selected = _exclusions.SelectedItem;
         _exclusions.BeginUpdate();
@@ -166,6 +182,7 @@ internal sealed class SettingsPage : Page
             ["cmd"] = "settings_set",
             ["realtime"] = _realtime.Checked,
             ["scheduled_scans"] = _scheduled.Checked,
+            ["web_protection"] = _web.Checked,
             ["exclusions"] = new JsonArray([.. _exclusions.Items.Cast<string>().Select(x => (JsonNode?)JsonValue.Create(x))]),
         };
         var r = await AgentClient.SendWithElevationAsync(req);

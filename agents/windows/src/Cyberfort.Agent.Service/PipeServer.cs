@@ -276,15 +276,16 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
         var current = rt.Settings;
         var realtime = req["realtime"]?.GetValue<bool>() ?? current.RealtimeEnabled;
         var scheduled = req["scheduled_scans"]?.GetValue<bool>() ?? current.ScheduledScans;
+        var web = req["web_protection"]?.GetValue<bool>() ?? current.WebProtection;
         var exclusions = req["exclusions"] is JsonArray arr
             ? arr.Select(x => x?.GetValue<string>()?.Trim() ?? "")
                 .Where(x => x.Length is > 2 and < 1024 && Path.IsPathFullyQualified(x))
                 .Distinct(StringComparer.OrdinalIgnoreCase).Take(200).ToList()
             : current.Exclusions;
-        var lowers = (!realtime && current.RealtimeEnabled) || (!scheduled && current.ScheduledScans)
+        var lowers = (!realtime && current.RealtimeEnabled) || (!scheduled && current.ScheduledScans) || (!web && current.WebProtection)
                      || exclusions.Any(x => !current.Exclusions.Contains(x, StringComparer.OrdinalIgnoreCase));
         if (lowers && !admin) return Error(NeedsAdmin, needsAdmin: true);
-        rt.SaveSettings(new UserSettings(realtime, scheduled, exclusions));
+        rt.SaveSettings(new UserSettings(realtime, scheduled, exclusions, web));
         log.LogInformation("Settings changed: realtime={Realtime} scheduled={Scheduled} exclusions={Count}", realtime, scheduled, exclusions.Count);
         return Ok("Settings saved.");
     }
@@ -376,8 +377,15 @@ public sealed class PipeServerWorker(AgentRuntime rt, ILogger<PipeServerWorker> 
             ["settings"] = new JsonObject
             {
                 ["realtime"] = settings.RealtimeEnabled, ["scheduled_scans"] = settings.ScheduledScans,
+                ["web_protection"] = settings.WebProtection,
                 ["exclusions"] = new JsonArray([.. settings.Exclusions.Select(x => (JsonNode?)JsonValue.Create(x))]),
                 ["quick_scan_cron"] = rt.Options.QuickScanCron, ["full_scan_cron"] = rt.Options.FullScanCron,
+            },
+            ["web_protection"] = new JsonObject
+            {
+                ["enabled"] = settings.WebProtection, ["active"] = rt.WebProtectionWanted && rt.WebProtectionError is null,
+                ["blocked_sites"] = rt.WebProtectionBlocked, ["error"] = rt.WebProtectionError,
+                ["list_version"] = rt.ContentVersions.TryGetValue("reputation", out var wv) ? wv : null,
             },
             ["engine_version"] = ScanEngine.Version,
             ["last_sync_at"] = rt.LastSyncAt,

@@ -91,6 +91,14 @@ if ($vs.ok) {
   elseif ($v.error -like '*(401)*') { Fail "the live server refused this computer's sign-in (401): $($v.error)" }
   else { Write-Host "::warning::vulnerability check did not finish against the live server: $($v.error)" }
 }
+$st = Ask '{"cmd":"status"}'
+Write-Host "web protection: $($st.web_protection | ConvertTo-Json -Compress)"
+if ($null -eq $st.web_protection -or $st.web_protection.enabled -ne $true) { Fail 'web protection should be on by default' }
+if ($st.web_protection.active) {
+  $n = (Select-String -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Pattern '^0\.0\.0\.0 ').Count
+  if ($n -lt 1) { Fail 'web protection is active but the hosts file has no entries' }
+  Write-Host "hosts file blocks $n sites"
+}
 Write-Host 'Consumer install OK: files, autostart, shortcut, service running, trial active'
 
 # Real data for the screenshots: scan an EICAR test file so Quarantine and History have an entry.
@@ -113,4 +121,5 @@ Run "/uninstall /quiet /norestart /log `"$env:TEMP\cf-setup-u.log`""
 if (Get-Service CyberfortSvc -ErrorAction SilentlyContinue) { Fail 'service still registered after uninstall' }
 if (Test-Path (Join-Path $dir 'CyberfortTray.exe')) { Fail 'files left after uninstall' }
 if (Test-Path "$env:PUBLIC\Desktop\CYBERFORT.lnk") { Fail 'desktop shortcut left after uninstall' }
+if (Select-String -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Pattern 'CYBERFORT WEB PROTECTION' -Quiet) { Fail 'web protection entries left in the hosts file after uninstall' }
 Write-Host 'Uninstalled cleanly'

@@ -1,0 +1,104 @@
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace Cyberfort.Agent.Core.WebProtection;
+
+/// <summary>
+/// Web protection on Windows without a network driver: the verified domain list is written to the
+/// hosts file as "0.0.0.0 domain" lines inside a section CYBERFORT owns, so every browser and app
+/// fails to reach those sites. Lines outside the section (the user's own entries) are never changed.
+/// Limits: blocks whole host names, not individual pages; programs that use their own DNS (for
+/// example a browser with DNS-over-HTTPS set to a fixed provider) bypass it.
+/// </summary>
+public static class HostsFile
+{
+    public const string Begin = "# BEGIN CYBERFORT WEB PROTECTION (managed by CYBERFORT; edits here are replaced)";
+    public const string End = "# END CYBERFORT WEB PROTECTION";
+    private const string BeginPrefix = "# BEGIN CYBERFORT WEB PROTECTION";
+
+    public static string DefaultPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "drivers", "etc", "hosts");
+
+    /// <summary>Returns <paramref name="existing"/> without the CYBERFORT section.</summary>
+    public static string Remove(string existing)
+    {
+        var lines = existing.Replace("\r\n", "\n").Split('\n');
+        var kept = new List<string>(lines.Length);
+        var inside = false;
+        foreach (var l in lines)
+        {
+            if (!inside && l.StartsWith(BeginPrefix, StringComparison.Ordinal)) { inside = true; continue; }
+            if (inside) { if (l.StartsWith(End, StringComparison.Ordinal)) inside = false; continue; }
+            kept.Add(l);
+        }
+        var text = string.Join("\r\n", kept).TrimEnd('\r', '\n');
+        return text.Length == 0 ? "" : text + "\r\n";
+    }
+
+    /// <summary>
+    /// Replaces the CYBERFORT section with one blocking <paramref name="domains"/>. Domains the user's
+    /// own lines already map, and <paramref name="neverBlock"/> (the CYBERFORT server), are left out.
+    /// Every name is re-checked so nothing but "0.0.0.0 name" can be written.
+    /// </summary>
+    public static string Apply(string existing, IEnumerable<string> domains, IEnumerable<string>? neverBlock = null)
+    {
+        var baseText = Remove(existing);
+        var userNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var l in baseText.Split('\n'))
+        {
+            var t = l.Split('#', 2)[0].Trim();
+            var parts = t.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            for (var i = 1; i < parts.Length; i++) userNames.Add(parts[i]);
+        }
+        var skip = new HashSet<string>(neverBlock ?? [], StringComparer.OrdinalIgnoreCase);
+        var sb = new StringBuilder(baseText);
+        sb.Append(Begin).Append("\r\n");
+        foreach (var d in domains)
+        {
+            if (!IsSafeName(d) || userNames.Contains(d) || skip.Contains(d)) continue;
+            sb.Append("0.0.0.0 ").Append(d).Append("\r\n");
+        }
+        sb.Append(End).Append("\r\n");
+        return sb.ToString();
+    }
+
+    /// <summary>Number of names in the CYBERFORT section.</summary>
+    public static int CountBlocked(string existing)
+    {
+        var n = 0;
+        var inside = false;
+        foreach (var l in existing.Replace("\r\n", "\n").Split('\n'))
+        {
+            if (l.StartsWith(BeginPrefix, StringComparison.Ordinal)) inside = true;
+            else if (l.StartsWith(End, StringComparison.Ordinal)) inside = false;
+            else if (inside && l.StartsWith("0.0.0.0 ", StringComparison.Ordinal)) n++;
+        }
+        return n;
+    }
+
+    internal static bool IsSafeName(string d)
+    {
+        if (d.Length is < 4 or > 253 || !d.Contains('.') || d.StartsWith('.') || d.EndsWith('.')) return false;
+        foreach (var label in d.Split('.'))
+        {
+            if (label.Length is 0 or > 63 || label[0] == '-' || label[^1] == '-') return false;
+            foreach (var c in label)
+                if (!(c is >= 'a' and <= 'z' || c is >= '0' and <= '9' || c == '-')) return false;
+        }
+        var tld = d[(d.LastIndexOf('.') + 1)..];
+        return tld.Length >= 2 && tld.All(char.IsAsciiLetterLower);
+    }
+
+    /// <summary>Writes the hosts file in place of the old one (same folder, so the file's permissions are kept).</summary>
+    public static void Write(string path, string content)
+    {
+        var tmp = path + ".cyberfort.tmp";
+        File.WriteAllText(tmp, content, new UTF8Encoding(false));
+        if (File.Exists(path)) File.Replace(tmp, path, null, ignoreMetadataErrors: true);
+        else File.Move(tmp, path);
+        if (OperatingSystem.IsWindows()) _ = DnsFlushResolverCache();
+    }
+
+    [DllImport("dnsapi.dll")]
+    private static extern bool DnsFlushResolverCache();
+}

@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 
 namespace Cyberfort.Agent.Service;
 
-public sealed record UserSettings(bool RealtimeEnabled, bool ScheduledScans, List<string> Exclusions);
+public sealed record UserSettings(bool RealtimeEnabled, bool ScheduledScans, List<string> Exclusions, bool WebProtection = true);
 
 public sealed record ScanProgress(ScanType Type, DateTimeOffset StartedAt, string Location, int Index, int Count);
 
@@ -48,6 +48,9 @@ public sealed class AgentRuntime : IDisposable
     public volatile bool VulnScanRequested;
     public volatile bool VulnScanRunning;
 
+    public int WebProtectionBlocked { get; set; }
+    public string? WebProtectionError { get; set; }
+
     public AgentRuntime(IOptions<AgentOptions> options, ILogger<ScanService> scanLog, ILogger<AgentRuntime> log)
     {
         Options = options.Value;
@@ -61,7 +64,7 @@ public sealed class AgentRuntime : IDisposable
 
         Engine = new ScanEngine(Options.TrustedKeys, new EngineOptions(Exclusions: Options.Exclusions));
         var contentDir = ContentDirectory = Path.Combine(Options.DataDirectory, "content");
-        foreach (var component in new[] { "signatures", "yara", "ml_model" })
+        foreach (var component in new[] { "signatures", "yara", "ml_model", "reputation" })
         {
             var pkg = Path.Combine(contentDir, component + ".pkg");
             if (!File.Exists(pkg))
@@ -147,11 +150,18 @@ public sealed class AgentRuntime : IDisposable
     {
         Store.SetSetting("user_settings_json", JsonSerializer.Serialize(s, Json.Options));
         Store.Enqueue("events", EventJson("settings.changed", s.RealtimeEnabled ? "info" : "medium",
-            $"Settings changed: real-time {(s.RealtimeEnabled ? "on" : "off")}, scheduled scans {(s.ScheduledScans ? "on" : "off")}, {s.Exclusions.Count} exclusions"));
+            $"Settings changed: real-time {(s.RealtimeEnabled ? "on" : "off")}, scheduled scans {(s.ScheduledScans ? "on" : "off")}, web protection {(s.WebProtection ? "on" : "off")}, {s.Exclusions.Count} exclusions"));
+        WebProtectionChanged.Set();
     }
 
     /// <summary>Whether scanning and real-time protection should run (trial or licence valid, or managed).</summary>
     public bool IsProtected => Entitlement.IsProtectedAt(DateTimeOffset.UtcNow);
+
+    /// <summary>Signalled when settings, licence state or the domain list change, so the hosts file is re-applied.</summary>
+    public AutoResetEvent WebProtectionChanged { get; } = new(true);
+
+    /// <summary>Web protection should be blocking sites: licensed, switched on and a verified list is loaded.</summary>
+    public bool WebProtectionWanted => IsProtected && Settings.WebProtection && ContentVersions.ContainsKey("reputation");
 
     /// <summary>Real-time protection is running: allowed by policy, licensed, and not turned off by an administrator.</summary>
     public bool RealtimeActive => Options.RealtimeMonitoring && IsProtected && Settings.RealtimeEnabled;
@@ -166,6 +176,7 @@ public sealed class AgentRuntime : IDisposable
         File.WriteAllBytes(tmp, package);
         File.Move(tmp, target, overwrite: true);
         ContentVersions[component] = v;
+        if (component == "reputation") WebProtectionChanged.Set();
         return v;
     }
 

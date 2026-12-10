@@ -123,7 +123,7 @@ public sealed class SyncWorker(AgentRuntime rt, ILogger<SyncWorker> log) : Backg
         rt.LastContentCheckAt = DateTimeOffset.UtcNow;
         foreach (var p in packages)
         {
-            if (p.Component is not ("signatures" or "yara" or "ml_model")) continue;
+            if (p.Component is not ("signatures" or "yara" or "ml_model" or "reputation")) continue;
             if (rt.ContentVersions.TryGetValue(p.Component, out var have) && have >= p.Version) continue;
             try
             {
@@ -292,5 +292,56 @@ public sealed class RealtimeWorker(AgentRuntime rt, ILogger<RealtimeWorker> log)
         {
             await stop.CancelAsync();
         }
+    }
+}
+
+
+/// <summary>
+/// Keeps the CYBERFORT section of the hosts file in line with the web-protection state: written when
+/// protection is wanted, removed when it is switched off, the licence ends or there is no list.
+/// </summary>
+[SupportedOSPlatform("windows")]
+public sealed class WebProtectionWorker(AgentRuntime rt, ILogger<WebProtectionWorker> log) : BackgroundService
+{
+    private string? _applied;
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { Apply(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ScanEngineException)
+            {
+                rt.WebProtectionError = $"Couldn't update web protection: {e.Message}";
+                log.LogWarning("Web protection update failed: {Message}", e.Message);
+                _applied = null;
+            }
+            // Re-check every minute (licence expiry) or as soon as something changes.
+            await Task.Run(() => WaitHandle.WaitAny([rt.WebProtectionChanged, ct.WaitHandle], TimeSpan.FromMinutes(1)), ct);
+        }
+    }
+
+    private void Apply()
+    {
+        var wanted = rt.WebProtectionWanted;
+        var key = wanted ? $"on:{rt.ContentVersions.GetValueOrDefault("reputation")}" : "off";
+        if (key == _applied) return;
+        var path = Cyberfort.Agent.Core.WebProtection.HostsFile.DefaultPath;
+        var existing = File.Exists(path) ? File.ReadAllText(path) : "";
+        string next;
+        if (wanted && rt.Engine.BlockedDomains() is { } domains)
+        {
+            var never = rt.Backend is not null && Uri.TryCreate(rt.Options.BackendUrl, UriKind.Absolute, out var u) ? new[] { u.Host } : [];
+            next = Cyberfort.Agent.Core.WebProtection.HostsFile.Apply(existing, domains, never);
+        }
+        else
+        {
+            next = Cyberfort.Agent.Core.WebProtection.HostsFile.Remove(existing);
+        }
+        if (next != existing) Cyberfort.Agent.Core.WebProtection.HostsFile.Write(path, next);
+        rt.WebProtectionBlocked = Cyberfort.Agent.Core.WebProtection.HostsFile.CountBlocked(next);
+        rt.WebProtectionError = null;
+        _applied = key;
+        log.LogInformation("Web protection {State}: {Count} sites blocked", wanted ? "on" : "off", rt.WebProtectionBlocked);
     }
 }

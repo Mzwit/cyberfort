@@ -25,7 +25,7 @@ public sealed class ScanEngine : IDisposable
     public static string Version =>
         System.Runtime.InteropServices.Marshal.PtrToStringUTF8(NativeMethods.cf_engine_version()) ?? "unknown";
 
-    /// <summary>Loads a signed package ("signatures", "yara" or "ml_model"). Returns the installed version.</summary>
+    /// <summary>Loads a signed package ("signatures", "yara", "ml_model" or "reputation"). Returns the installed version.</summary>
     public long LoadPackage(string component, byte[] package)
     {
         _lock.EnterWriteLock();
@@ -37,6 +37,25 @@ public sealed class ScanEngine : IDisposable
             return v;
         }
         finally { _lock.ExitWriteLock(); }
+    }
+
+    /// <summary>Verified web-protection domains from the loaded "reputation" package, or null if none is loaded.</summary>
+    public IReadOnlyList<string>? BlockedDomains()
+    {
+        _lock.EnterReadLock();
+        try
+        {
+            ObjectDisposedException.ThrowIf(_handle == IntPtr.Zero, this);
+            var p = NativeMethods.cf_engine_blocked_domains(_handle);
+            if (p == IntPtr.Zero) return null;
+            try
+            {
+                var s = System.Runtime.InteropServices.Marshal.PtrToStringUTF8(p) ?? "";
+                return s.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            }
+            finally { NativeMethods.cf_string_free(p); }
+        }
+        finally { _lock.ExitReadLock(); }
     }
 
     public ScanReport Scan(string path)

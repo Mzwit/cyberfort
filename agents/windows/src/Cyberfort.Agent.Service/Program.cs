@@ -15,7 +15,7 @@ using Cyberfort.Agent.Service;
 // Content root = install folder: a Windows service starts in System32, where appsettings.json is not found.
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 {
-    Args = args.Length > 0 && args[0] is "enroll" or "scan" or "quarantine" or "licence" ? [] : args,
+    Args = args.Length > 0 && args[0] is "enroll" or "scan" or "quarantine" or "licence" or "web-protection" ? [] : args,
     ContentRootPath = AppContext.BaseDirectory,
 });
 // Consumer builds ship consumer.json (backend URL, content keys, ConsumerMode) next to appsettings.json.
@@ -36,11 +36,26 @@ builder.Services.AddHostedService<SyncWorker>();
 builder.Services.AddHostedService<ScheduledScanWorker>();
 builder.Services.AddHostedService<RealtimeWorker>();
 builder.Services.AddHostedService<PipeServerWorker>();
+builder.Services.AddHostedService<WebProtectionWorker>();
 using var host = builder.Build();
 
 if (args.Length == 0 || args[0].StartsWith('-'))
 {
     await host.RunAsync();
+    return 0;
+}
+
+// Uninstall / support: take the CYBERFORT section out of the hosts file (no runtime or keys needed).
+if (args is ["web-protection", "remove"])
+{
+    var hosts = Cyberfort.Agent.Core.WebProtection.HostsFile.DefaultPath;
+    if (File.Exists(hosts))
+    {
+        var text = File.ReadAllText(hosts);
+        var cleaned = Cyberfort.Agent.Core.WebProtection.HostsFile.Remove(text);
+        if (cleaned != text) Cyberfort.Agent.Core.WebProtection.HostsFile.Write(hosts, cleaned);
+    }
+    Console.WriteLine("Web protection entries removed from the hosts file");
     return 0;
 }
 

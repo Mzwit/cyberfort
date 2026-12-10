@@ -1,5 +1,6 @@
 name: content-daily
-# Every day: build the YARA ruleset (base rules + ReversingLabs, MIT) and, when a MalwareBazaar key is
+# Every day: build the YARA ruleset (base rules + ReversingLabs, MIT), the web-protection domain list
+# (Phishing.Database, MIT) and, when a MalwareBazaar key is
 # configured, the hash-signature set; sign both with the content key; upload them to the rolling
 # "content" pre-release of this repository; register them in the hosted database for 100% of devices.
 # Agents download through the backend (GET /api/v1/agent/content/{id}/artifact), which hands out a
@@ -69,10 +70,12 @@ jobs:
 
           python "$PIPE" yara --rules-dir /tmp/rl-rules --out out/yara.yar
           components="yara"
+          # Web protection domain list (signed "reputation" component); a feed outage skips it for today.
+          if python "$PIPE" web --out out/reputation.json; then components="$components reputation"; fi
           gh release download "$RELEASE_TAG" -p signatures-state.json -D /tmp 2>/dev/null || true
           if python "$PIPE" signatures --previous /tmp/signatures-state.json --out out/signatures.json \
                --state-out out/signatures-state.json; then
-            components="yara signatures"
+            components="$components signatures"
           fi
 
           for c in $components; do

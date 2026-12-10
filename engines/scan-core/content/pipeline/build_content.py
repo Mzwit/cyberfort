@@ -5,8 +5,13 @@
   signatures:  EICAR test entry + MalwareBazaar SHA-256 hashes, accumulated over a rolling window.
                Only built when MALWAREBAZAAR_AUTH_KEY is set: abuse.ch requires a (free) key, and its
                terms say commercial use of MalwareBazaar may need a Spamhaus subscription.
+  web:         domain blocklist for web protection (the signed `reputation` component):
+               Phishing.Database active phishing domains (MIT licence), plus URLhaus malware hosts only
+               when URLHAUS_COMMERCIAL_OK=1 (abuse.ch terms: commercial use may need a Spamhaus
+               subscription). Entries are validated again on every device before use.
 
 Usage: python build_content.py yara --rules-dir <checkout> --out yara.yar
+       python build_content.py web --out web.json [--cap 150000]
        python build_content.py signatures --previous <state.json or missing> --out signatures.json --state-out state.json
 """
 from __future__ import annotations
@@ -105,6 +110,60 @@ def build_signatures(previous: Path | None, out: Path, state_out: Path, window_d
     return 0
 
 
+WEB_SOURCES = [
+    {"name": "Phishing.Database (active phishing domains)", "licence": "MIT",
+     "url": "https://phish.co.za/latest/phishing-domains-ACTIVE.txt", "kind": "domains"},
+]
+URLHAUS = {"name": "URLhaus (malware hosts)", "licence": "abuse.ch terms (commercial use needs Spamhaus subscription)",
+           "url": "https://urlhaus.abuse.ch/downloads/hostfile/", "kind": "hosts"}
+_DOMAIN = __import__("re").compile(r"^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+
+
+def _fetch_text(url: str) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": "cyberfort-content-pipeline"})
+    with urllib.request.urlopen(req, timeout=120) as r:  # noqa: S310 - fixed https URLs above
+        return r.read().decode("utf-8", "replace")
+
+
+def parse_domain_lines(text: str, kind: str) -> list[str]:
+    """Plain domain lists ('example.com') and hosts files ('127.0.0.1 example.com'); comments skipped."""
+    out = []
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip().lower()
+        if not line:
+            continue
+        parts = line.split()
+        d = parts[-1] if kind == "hosts" and len(parts) >= 2 else parts[0] if kind == "domains" else None
+        if d and _DOMAIN.match(d.rstrip(".")):
+            out.append(d.rstrip("."))
+    return out
+
+
+def build_web(out: Path, cap: int) -> int:
+    sources = list(WEB_SOURCES) + ([URLHAUS] if os.environ.get("URLHAUS_COMMERCIAL_OK") == "1" else [])
+    seen: dict[str, None] = {}
+    used = []
+    for src in sources:
+        try:
+            domains = parse_domain_lines(_fetch_text(src["url"]), src["kind"])
+        except OSError as e:
+            print(f"web: {src['name']} unavailable ({e}); skipped", file=sys.stderr)
+            continue
+        before = len(seen)
+        for d in domains:
+            if len(seen) >= cap:
+                break
+            seen.setdefault(d, None)
+        used.append({k: src[k] for k in ("name", "url", "licence")} | {"domains": len(seen) - before})
+    if not seen:
+        print("web: no source produced domains; nothing to publish", file=sys.stderr)
+        return 1
+    out.write_text(json.dumps({"format": 1, "built_at": datetime.now(UTC).isoformat(), "sources": used,
+                               "domains": sorted(seen)}, separators=(",", ":")))
+    print(f"web: {len(seen)} domains from {len(used)} source(s)" + (" (capped)" if len(seen) >= cap else ""))
+    return 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -117,7 +176,12 @@ def main() -> int:
     s.add_argument("--state-out", type=Path, required=True)
     s.add_argument("--window-days", type=int, default=120)
     s.add_argument("--cap", type=int, default=400_000)
+    w = sub.add_parser("web")
+    w.add_argument("--out", type=Path, required=True)
+    w.add_argument("--cap", type=int, default=150_000)
     a = p.parse_args()
+    if a.cmd == "web":
+        return build_web(a.out, a.cap)
     if a.cmd == "yara":
         return build_yara(a.rules_dir, a.out)
     return build_signatures(a.previous, a.out, a.state_out, a.window_days, a.cap)

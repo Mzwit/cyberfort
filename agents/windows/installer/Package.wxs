@@ -93,6 +93,13 @@
       </Component>
     </StandardDirectory>
 
+    <!-- Uninstall: take CYBERFORT's web-protection section out of the hosts file (the user's own lines stay). -->
+    <CustomAction Id="RemoveWebProtection" FileRef="CyberfortAgentExe" ExeCommand="web-protection remove"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="RemoveWebProtection" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
     <Icon Id="ShieldIcon" SourceFile="..\src\Cyberfort.Tray\shield.ico" />
     <Property Id="ARPPRODUCTICON" Value="ShieldIcon" />
 

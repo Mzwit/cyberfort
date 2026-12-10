@@ -17,6 +17,9 @@ internal static partial class NativeMethods
     internal static partial IntPtr cf_engine_scan_path(IntPtr engine, string path);
 
     [LibraryImport(Lib)]
+    internal static partial IntPtr cf_engine_blocked_domains(IntPtr engine);
+
+    [LibraryImport(Lib)]
     internal static partial IntPtr cf_last_error();
 
     [LibraryImport(Lib)]
