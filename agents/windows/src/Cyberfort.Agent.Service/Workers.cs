@@ -342,7 +342,10 @@ public sealed class WebProtectionWorker(AgentRuntime rt, ILogger<WebProtectionWo
         var path = Cyberfort.Agent.Core.WebProtection.HostsFile.DefaultPath;
         var existing = File.Exists(path) ? File.ReadAllText(path) : "";
         var blocked = web ? rt.Engine.BlockedDomains() ?? [] : [];
-        var tracking = trackers ? rt.Engine.TrackerDomains() ?? [] : [];
+        IReadOnlyList<string> tracking = trackers ? rt.Engine.TrackerDomains() ?? [] : [];
+        (var cappedBlocked, var cappedTracking) = Cyberfort.Agent.Core.WebProtection.HostsFile.Budget(blocked, tracking);
+        blocked = cappedBlocked;
+        tracking = cappedTracking;
         string next;
         if (blocked.Count + tracking.Count > 0)
         {

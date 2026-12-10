@@ -89,13 +89,45 @@ public static class HostsFile
         return tld.Length >= 2 && tld.All(char.IsAsciiLetterLower);
     }
 
-    /// <summary>Writes the hosts file in place of the old one (same folder, so the file's permissions are kept).</summary>
+    /// <summary>
+    /// Most host names CYBERFORT writes. Windows' DNS Client re-reads the whole hosts file on every change and slows
+    /// down with very large files; 150,000 lines is the size tested on real Windows (phishing list alone).
+    /// </summary>
+    public const int MaxEntries = 150_000;
+
+    /// <summary>Of <see cref="MaxEntries"/>, how many may be tracker domains when both lists are on.</summary>
+    public const int MaxTrackerEntries = 40_000;
+
+    /// <summary>Phishing and malware domains first, then trackers, within <see cref="MaxEntries"/>.</summary>
+    public static (string[] Blocked, string[] Trackers) Budget(IReadOnlyList<string> blocked, IReadOnlyList<string> trackers)
+    {
+        var t = Math.Min(trackers.Count, Math.Min(MaxTrackerEntries, MaxEntries));
+        var b = Math.Min(blocked.Count, MaxEntries - t);
+        t = Math.Min(trackers.Count, MaxEntries - b);
+        return ([.. blocked.Take(b)], [.. trackers.Take(t)]);
+    }
+
+    /// <summary>
+    /// Writes the hosts file in place of the old one (same folder, so the file's permissions are kept).
+    /// The DNS Client can hold the file open for a moment while it re-reads it, so a busy file is retried.
+    /// </summary>
     public static void Write(string path, string content)
     {
         var tmp = path + ".cyberfort.tmp";
         File.WriteAllText(tmp, content, new UTF8Encoding(false));
-        if (File.Exists(path)) File.Replace(tmp, path, null, ignoreMetadataErrors: true);
-        else File.Move(tmp, path);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                if (File.Exists(path)) File.Replace(tmp, path, null, ignoreMetadataErrors: true);
+                else File.Move(tmp, path);
+                break;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < 40)
+            {
+                Thread.Sleep(250);
+            }
+        }
         if (OperatingSystem.IsWindows()) _ = DnsFlushResolverCache();
     }
 
