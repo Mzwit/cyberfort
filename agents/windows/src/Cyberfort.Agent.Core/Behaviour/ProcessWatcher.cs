@@ -18,7 +18,8 @@ public sealed partial class ProcessWatcher : IDisposable
 
     public ProcessWatcher(Action<ProcessStart> onStart)
     {
-        _watcher = new ManagementEventWatcher(new WqlEventQuery("SELECT ProcessID, ParentProcessID, ProcessName FROM Win32_ProcessStartTrace"));
+        // WqlEventQuery only parses "SELECT *" event queries; a property list fails at Start() with "Invalid parameter".
+        _watcher = new ManagementEventWatcher(new ManagementScope(@"\\.\root\CIMV2"), new WqlEventQuery("Win32_ProcessStartTrace"));
         _watcher.EventArrived += (_, e) =>
         {
             var pid = Convert.ToInt32(e.NewEvent["ProcessID"], System.Globalization.CultureInfo.InvariantCulture);
