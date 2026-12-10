@@ -17,6 +17,7 @@ import io.cyberfort.core.backend.BackendClient
 import io.cyberfort.core.backend.EnrollRequest
 import io.cyberfort.core.device.DevicePosture
 import io.cyberfort.core.permissions.AppRiskAnalyzer
+import io.cyberfort.core.scam.ScamDetector
 import io.cyberfort.core.url.UrlAnalyzer
 import io.cyberfort.core.wifi.WifiAssessor
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +69,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun checkUrl(text: String) {
         val analyzer = UrlAnalyzer(blocklist = content.reputation().domains.toSet())
         _url.value = analyzer.analyze(text)
+    }
+
+    private val _scam = MutableStateFlow<ScamDetector.Result?>(null)
+    val scam: StateFlow<ScamDetector.Result?> = _scam
+
+    fun checkMessage(text: String) = viewModelScope.launch(Dispatchers.Default) {
+        _scam.value = ScamDetector(UrlAnalyzer(blocklist = content.reputation().domains.toHashSet())).analyze(text)
     }
 
     fun openAppInfo(pkg: String) = scanner.openAppInfo(pkg)

@@ -108,6 +108,9 @@ object Schedules {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) Schedules.ensure(context)
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+            Schedules.ensure(context)
+            io.cyberfort.android.applock.AppLockService.sync(context)
+        }
     }
 }

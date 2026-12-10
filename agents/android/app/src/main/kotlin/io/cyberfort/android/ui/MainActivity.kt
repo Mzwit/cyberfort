@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -67,7 +70,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.cyberfort.android.data.AppAssessmentEntity
+import io.cyberfort.android.applock.AppLockService
+import io.cyberfort.android.applock.AppLockStore
 import io.cyberfort.android.net.DnsFilterVpnService
+import io.cyberfort.android.scam.ScamNotificationListener
+import io.cyberfort.core.applock.AppLockPin
 import io.cyberfort.core.Severity
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -89,7 +96,8 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(i: Intent?) {
         when (i?.action) {
-            Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)?.let { vm.checkUrl(it) }
+            // Shared text: a bare link is checked as a link, anything longer as a message (scam check).
+            Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)?.let { t -> if (t.trim().contains(' ')) vm.checkMessage(t) else vm.checkUrl(t) }
             Intent.ACTION_VIEW -> i.data?.let { vm.scanApk(it) }
         }
     }
@@ -254,6 +262,22 @@ private fun LinksScreen(vm: MainViewModel) {
             FindingList(r.findings)
         }
     }
+    var msg by remember { mutableStateOf("") }
+    val scam by vm.scam.collectAsStateWithLifecycle()
+    SectionCard("Check a message", Icons.Rounded.Sms) {
+        OutlinedTextField(msg, { msg = it }, Modifier.fillMaxWidth(), label = { Text("Paste an SMS, WhatsApp or email text") }, minLines = 3,
+            shape = MaterialTheme.shapes.small)
+        Button(onClick = { vm.checkMessage(msg) }, modifier = Modifier.fillMaxWidth()) { Text("Check for scams") }
+        scam?.let { r ->
+            val wire = when (r.verdict) { io.cyberfort.core.scam.ScamDetector.Verdict.SCAM -> "malicious"
+                io.cyberfort.core.scam.ScamDetector.Verdict.SUSPICIOUS -> "suspicious"; else -> "clean" }
+            StatusChip(when (wire) { "malicious" -> "likely scam"; "suspicious" -> "suspicious"; else -> "no warning signs" }, CfColors.forWire(wire))
+            Text(when (wire) { "malicious" -> "This looks like a scam. Don't tap its links, reply, or share any codes."
+                "suspicious" -> "Some scam signs (${r.score}/100). Check with the sender through their official app or number."
+                else -> "No scam signs found. This does not guarantee the message is genuine." })
+            FindingList(r.findings)
+        }
+    }
     SectionCard("Scan an APK file", Icons.Rounded.FolderOpen) {
         OutlinedButton(onClick = { picker.launch(arrayOf("application/vnd.android.package-archive")) }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -316,6 +340,8 @@ private fun SettingsScreen(vm: MainViewModel) {
         }
         Note("Uses a local VPN. Apps using their own encrypted DNS are not covered.")
     }
+    ScamAlertsCard()
+    AppLockCard()
     SectionCard("Security content", Icons.Rounded.Update) { Note(vm.contentStatus) }
     SectionCard("Organisation enrollment", Icons.Rounded.Business) {
         if (enrolled) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -329,5 +355,76 @@ private fun SettingsScreen(vm: MainViewModel) {
             Button(onClick = { vm.enroll(url, token) }, modifier = Modifier.fillMaxWidth()) { Text("Enroll") }
         }
         msg?.let { Note(it) }
+    }
+}
+
+@Composable
+private fun ScamAlertsCard() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var on by remember { mutableStateOf(ScamNotificationListener.enabled(ctx)) }
+    val access = ScamNotificationListener.hasAccess(ctx)
+    SectionCard("Scam alerts", Icons.Rounded.Sms) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Warn me about scam messages", Modifier.weight(1f))
+            Switch(on, onCheckedChange = { on = it; ScamNotificationListener.setEnabled(ctx, it) })
+        }
+        Note("Checks new SMS and messenger notifications on this phone for scam signs (fake bank alerts, parcel fees, prize and code requests). Messages never leave the phone.")
+        if (on && !access) OutlinedButton(onClick = {
+            ctx.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }) { Text("Allow notification access") }
+    }
+}
+
+@Composable
+private fun AppLockCard() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val store = remember { AppLockStore(ctx) }
+    var enabled by remember { mutableStateOf(store.enabled) }
+    var locked by remember { mutableStateOf(store.lockedApps) }
+    var newPin by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf<String?>(null) }
+    var showApps by remember { mutableStateOf(false) }
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    SectionCard("App lock", Icons.Rounded.Lock) {
+        Note("Asks for a PIN before chosen apps (banking, messages, photos) open.")
+        OutlinedTextField(newPin, { v -> newPin = v.filter { it.isDigit() }.take(12) }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(if (store.pin() == null) "Choose a PIN (4-12 digits)" else "Change PIN") },
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+            shape = MaterialTheme.shapes.small)
+        OutlinedButton(onClick = {
+            val p = AppLockPin()
+            note = if (p.validNewPin(newPin)) { store.setPin(p.create(newPin)); newPin = ""; "PIN saved." }
+            else "Use 4-12 digits that aren't a simple pattern like 1234 or 0000."
+        }) { Text("Save PIN") }
+        val usage = AppLockService.hasUsageAccess(ctx)
+        val overlay = android.provider.Settings.canDrawOverlays(ctx)
+        if (!usage) OutlinedButton(onClick = { ctx.startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text("Allow usage access") }
+        if (!overlay) OutlinedButton(onClick = {
+            ctx.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+        }) { Text("Allow display over other apps") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("App lock", Modifier.weight(1f))
+            Switch(enabled, enabled = store.pin() != null && usage && overlay, onCheckedChange = {
+                if (it && android.os.Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+                store.enabled = it; enabled = it; AppLockService.sync(ctx)
+            })
+        }
+        OutlinedButton(onClick = { showApps = !showApps }) { Text(if (showApps) "Hide apps" else "Choose apps to lock (${locked.size})") }
+        if (showApps) {
+            val pm = ctx.packageManager
+            val apps = remember {
+                pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                    .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+                    .filter { it.first != ctx.packageName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
+            }
+            apps.forEach { (pkg, label) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(pkg in locked, onCheckedChange = { c -> locked = if (c) locked + pkg else locked - pkg; store.lockedApps = locked })
+                    Text(label)
+                }
+            }
+        }
+        note?.let { Note(it) }
     }
 }

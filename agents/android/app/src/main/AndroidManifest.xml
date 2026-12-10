@@ -10,6 +10,13 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- App lock: which app is in front (Usage access, granted by the user in Settings), covering a
+         locked app with the PIN screen (Display over other apps), and a foreground service to keep it running. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Installed-app assessment is the app's core function; Google Play permits this for security apps
          after a policy declaration. Without it Android hides most installed packages. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -54,6 +61,33 @@
                 <action android:name="android.net.VpnService" />
             </intent-filter>
         </service>
+
+        <!-- Scam alerts: reads message notifications on the device once the user grants notification access. -->
+        <service
+            android:name=".scam.ScamNotificationListener"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".applock.AppLockService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="App lock: checks which app is in the foreground and shows a PIN screen over apps the user chose to lock." />
+        </service>
+
+        <activity
+            android:name=".applock.LockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity="io.cyberfort.android.lock" />
 
         <receiver
             android:name=".sync.BootReceiver"
