@@ -21,6 +21,15 @@ var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 // Consumer builds ship consumer.json (backend URL, content keys, ConsumerMode) next to appsettings.json.
 builder.Configuration.AddJsonFile("consumer.json", optional: true, reloadOnChange: false);
 builder.Services.AddWindowsService(o => o.ServiceName = "CyberfortSvc");
+// The Windows event log is best effort: if the event source cannot be registered or opened (access denied),
+// the service must still start, so fall back to the other logging providers instead of failing at startup.
+const string eventSource = "CyberfortAgent";
+builder.Services.Configure<Microsoft.Extensions.Logging.EventLog.EventLogSettings>(s => s.SourceName = eventSource);
+if (!EventSourceUsable(eventSource))
+{
+    builder.Logging.ClearProviders();
+    builder.Logging.AddConsole();
+}
 builder.Services.Configure<AgentOptions>(builder.Configuration.GetSection("Agent"));
 builder.Services.AddSingleton<AgentRuntime>();
 builder.Services.AddHostedService<SyncWorker>();
@@ -72,4 +81,18 @@ switch (args)
     default:
         Console.Error.WriteLine("Unknown command");
         return 2;
+}
+
+static bool EventSourceUsable(string source)
+{
+    try
+    {
+        if (!System.Diagnostics.EventLog.SourceExists(source))
+            System.Diagnostics.EventLog.CreateEventSource(source, "Application");
+        return true;
+    }
+    catch (Exception)
+    {
+        return false;
+    }
 }

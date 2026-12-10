@@ -147,7 +147,7 @@ internal sealed class NavButton : Control
         var fg = Active ? Color.White : ForeColor;
         using var glyph = Theme.Glyph(13f);
         TextRenderer.DrawText(g, _glyph, glyph, new Rectangle(24, 0, 24, Height), fg, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
-        TextRenderer.DrawText(g, Text, Font, new Rectangle(58, 0, Width - 90, Height), fg, TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, Text, Font, new Rectangle(58, 0, Width - 90, Height), fg, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         if (_badge > 0)
         {
             var s = _badge > 99 ? "99+" : _badge.ToString(System.Globalization.CultureInfo.CurrentCulture);
