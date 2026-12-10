@@ -124,7 +124,21 @@ jobs:
         shell: pwsh
         env:
           SCREENSHOT_DIR: ${{ github.workspace }}\screens
-        run: agents/windows/setup/smoke-test.ps1 -Setup (Get-ChildItem setup\CyberfortSetup-*.exe).FullName
+        timeout-minutes: 20
+        # Runs in a child process with a 12-minute limit so a hang reports where it stopped (annotations) instead of running for hours.
+        run: |
+          $setup = (Get-ChildItem setup\CyberfortSetup-*.exe).FullName
+          $log = Join-Path $env:RUNNER_TEMP 'smoke.log'
+          $p = Start-Process pwsh -ArgumentList @('-NoProfile', '-File', 'agents/windows/setup/smoke-test.ps1', '-Setup', $setup) -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru -NoNewWindow
+          $done = $p.WaitForExit(12 * 60 * 1000)
+          Get-Content $log, "$log.err" -ErrorAction SilentlyContinue
+          if (-not $done) {
+            $tail = (Get-Content $log -Tail 12 -ErrorAction SilentlyContinue) -join '%0A'
+            Write-Host "::error::smoke test hung for 12 minutes; last output:%0A$tail"
+            Get-Process CyberfortSetup*, msiexec, Cyberfort* -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "::warning::still running: $($_.ProcessName) $($_.Id)" }
+            Stop-Process -Id $p.Id -Force; exit 1
+          }
+          exit $p.ExitCode
       - uses: actions/upload-artifact@v4
         with:
           name: cyberfort-setup-x64
