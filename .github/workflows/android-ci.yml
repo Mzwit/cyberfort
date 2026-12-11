@@ -10,7 +10,7 @@ permissions:
   contents: read
 # Saves free Actions minutes: a newer push to the same branch cancels the older run.
 concurrency:
-  group: android-ci-${{ github.ref }}
+  group: ${{ github.workflow }}-android-ci-${{ github.ref }}  # github.workflow is the caller's name when release.yml calls this
   cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 jobs:
   core:
