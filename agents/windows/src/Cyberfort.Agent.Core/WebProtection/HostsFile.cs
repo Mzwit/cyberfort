@@ -127,20 +127,42 @@ public static class HostsFile
     {
         var tmp = path + ".cyberfort.tmp";
         File.WriteAllText(tmp, content, new UTF8Encoding(false));
-        for (var attempt = 1; ; attempt++)
+        Exception? last = null;
+        for (var attempt = 1; attempt <= 60; attempt++)
         {
             try
             {
                 if (File.Exists(path)) File.Replace(tmp, path, null, ignoreMetadataErrors: true);
                 else File.Move(tmp, path);
+                last = null;
                 break;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < 40)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                Thread.Sleep(250);
+                last = e;
+                // Replacing needs the file free; overwriting in place only needs other readers to allow writes.
+                if (attempt % 4 == 0 && TryOverwrite(path, content)) { last = null; File.Delete(tmp); break; }
+                Thread.Sleep(500);
             }
         }
+        if (last is not null) throw new IOException($"The hosts file stayed in use for 30 seconds: {last.Message}", last);
         if (OperatingSystem.IsWindows()) _ = DnsFlushResolverCache();
+    }
+
+    private static bool TryOverwrite(string path, string content)
+    {
+        try
+        {
+            using var f = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+            var bytes = new UTF8Encoding(false).GetBytes(content);
+            f.SetLength(0);
+            f.Write(bytes);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     [DllImport("dnsapi.dll")]

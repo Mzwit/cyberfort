@@ -241,6 +241,8 @@ if (Get-Service CyberfortSvc -ErrorAction SilentlyContinue) { Fail 'service stil
 if (Test-Path (Join-Path $dir 'CyberfortTray.exe')) { Fail 'files left after uninstall' }
 if (Test-Path "$env:PUBLIC\Desktop\CYBERFORT.lnk") { Fail 'desktop shortcut left after uninstall' }
 if (Select-String -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Pattern 'CYBERFORT WEB PROTECTION' -Quiet) {
+  Select-String -Path "$env:TEMP\cf-setup-u*.log" -Pattern 'RemoveWebProtection|hosts file|CyberfortAgent' -ErrorAction SilentlyContinue | Select-Object -Last 8 | ForEach-Object { Write-Host "::warning::uninstall log: $($_.Line.Trim())" }
+  Get-Process CyberfortSvc*, CyberfortAgent*, CyberfortTray* -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "::warning::still running after uninstall: $($_.ProcessName) $($_.Id)" }
   Get-MpThreatDetection -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "::warning::Defender detection: $((Get-MpThreat -ThreatID $_.ThreatID -ErrorAction SilentlyContinue).ThreatName) $($_.Resources -join ',')" }
   Fail 'web protection entries left in the hosts file after uninstall'
 }

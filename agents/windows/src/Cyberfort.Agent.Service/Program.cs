@@ -70,9 +70,17 @@ if (args is ["web-protection", "remove"])
     var hosts = Cyberfort.Agent.Core.WebProtection.HostsFile.DefaultPath;
     if (File.Exists(hosts))
     {
-        var text = File.ReadAllText(hosts);
-        var cleaned = Cyberfort.Agent.Core.WebProtection.HostsFile.Remove(text);
-        if (cleaned != text) Cyberfort.Agent.Core.WebProtection.HostsFile.Write(hosts, cleaned);
+        try
+        {
+            var text = File.ReadAllText(hosts);
+            var cleaned = Cyberfort.Agent.Core.WebProtection.HostsFile.Remove(text);
+            if (cleaned != text) Cyberfort.Agent.Core.WebProtection.HostsFile.Write(hosts, cleaned);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"Could not clean the hosts file: {e.Message}");
+            return 1;
+        }
     }
     Console.WriteLine("Web protection entries removed from the hosts file");
     return 0;
